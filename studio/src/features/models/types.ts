@@ -10,11 +10,6 @@ export function modelDisplayName(path: string): string {
   return modelFileName(path).replace(/\.gguf$/i, "");
 }
 
-export function modelFolderPath(path: string): string {
-  const separator = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return separator >= 0 ? path.slice(0, separator) : "";
-}
-
 function normalizedModelPath(path: string): string {
   const normalized = path.replaceAll("\\", "/").toLowerCase();
   const withoutVerbatimPrefix = normalized.startsWith("//?/unc/")
@@ -27,10 +22,6 @@ function normalizedModelPath(path: string): string {
 
 export function sameModelPath(left: string, right: string): boolean {
   return normalizedModelPath(left) === normalizedModelPath(right);
-}
-
-export function modelIsInFolder(path: string, folder: string): boolean {
-  return normalizedModelPath(path).startsWith(`${normalizedModelPath(folder)}/`);
 }
 
 export type CatalogModel = {
@@ -67,17 +58,35 @@ export type CatalogModel = {
 };
 
 
+export function runnableModels(models: CatalogModel[]): CatalogModel[] {
+  return models.filter((model) => model.category !== "Drafter");
+}
+
+export function mtpCompanionModels(target: CatalogModel, models: CatalogModel[]): CatalogModel[] {
+  if (target.category !== "LLM") {
+    return [];
+  }
+  return models.filter((candidate) =>
+    !sameModelPath(candidate.path, target.path)
+    && candidate.category === "Drafter"
+    && (candidate.supportsMtp || ["gemma4-assistant", "gemma4_assistant"].includes(candidate.architecture)),
+  );
+}
+
 export function compatibleDraftModels(
   target: CatalogModel,
   models: CatalogModel[],
 ): CatalogModel[] {
   const fingerprint = target.tokenizerFingerprint;
-  if (!fingerprint || target.category !== "LLM") return [];
+  if (!fingerprint || target.category !== "LLM") {
+    return [];
+  }
 
-  return models.filter(
-    (candidate) =>
-      candidate.path !== target.path &&
-      (candidate.category === "Drafter" || candidate.category === "LLM") &&
-      candidate.tokenizerFingerprint === fingerprint,
-  );
+  return models.filter((candidate) => {
+    if (sameModelPath(candidate.path, target.path) || candidate.tokenizerFingerprint !== fingerprint) {
+      return false;
+    }
+    return !["gemma4-assistant", "gemma4_assistant"].includes(candidate.architecture)
+      && (candidate.category === "LLM" || candidate.category === "Drafter");
+  });
 }

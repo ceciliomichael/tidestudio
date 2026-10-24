@@ -274,6 +274,16 @@ export function ServerDashboard({
                       : "running-model-card"
                   }
                   key={server.port}
+                  onClick={(event) => {
+                    if (
+                      event.target instanceof Element &&
+                      event.target.closest("button")
+                    ) {
+                      return;
+                    }
+
+                    onSelectServer(server.port);
+                  }}
                 >
                   <button
                     className="running-model-card__top"

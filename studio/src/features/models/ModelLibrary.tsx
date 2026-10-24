@@ -14,8 +14,6 @@ import { Modal } from "../../components/ui/Modal";
 import {
   modelDisplayName,
   modelFileName,
-  modelFolderPath,
-  sameModelPath,
   type CatalogModel,
 } from "./types";
 
@@ -24,7 +22,6 @@ type Props = {
   selectedId: string;
   onSelect: (id: string) => void;
   onDelete: (model: CatalogModel) => Promise<void>;
-  modelsRoot: string | null;
 };
 
 function normalizedPath(path: string) {
@@ -228,7 +225,6 @@ export function ModelLibrary({
   selectedId,
   onSelect,
   onDelete,
-  modelsRoot,
 }: Props) {
   const [deleteTarget, setDeleteTarget] = useState<CatalogModel | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -237,11 +233,6 @@ export function ModelLibrary({
   const dataBodyRef = useRef<HTMLDivElement>(null);
   const actionsBodyRef = useRef<HTMLDivElement>(null);
   const horizontalScrollRef = useRef<HTMLDivElement>(null);
-  const deleteFolder = deleteTarget ? modelFolderPath(deleteTarget.path) : "";
-  const deleteRootFile =
-    deleteFolder !== "" &&
-    modelsRoot !== null &&
-    sameModelPath(deleteFolder, modelsRoot);
 
   function handleDataScroll() {
     const dataBody = dataBodyRef.current;
@@ -423,14 +414,11 @@ export function ModelLibrary({
             TideStudio&apos;s managed model library?
           </p>
           <p>
-            {deleteRootFile
-              ? "This file is directly in the models root. Only its GGUF file and settings sidecar will be deleted; other files remain."
-              : modelsRoot === null
-                ? "Files in a dedicated model folder are deleted together, including mmproj and sibling GGUFs. A GGUF stored directly in the models root is deleted individually."
-                : "The entire containing folder and all of its contents will be permanently deleted, including other GGUF files, mmproj files, and settings."}
+            Only this GGUF file and its TideStudio settings sidecar will move to the Recycle Bin.
+            The folder, other models, projectors, and MTP companions will stay in place.
           </p>
           <p className="model-delete-modal__path">
-            {deleteRootFile ? deleteTarget?.path : deleteFolder}
+            {deleteTarget?.path}
           </p>
         </div>
         <div className="model-delete-modal__actions">

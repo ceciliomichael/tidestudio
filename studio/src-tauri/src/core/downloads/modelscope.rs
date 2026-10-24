@@ -3,7 +3,9 @@ use super::huggingface::{
     HuggingFaceRepoDetails,
 };
 use super::{DownloadGuard, STOPPED_DOWNLOAD, cleanup_partial};
-use crate::core::models::{CapabilityHints, inspect_gguf, resolve_models_dir};
+use crate::core::models::{
+    CapabilityHints, inspect_gguf, quantization_from_filename, resolve_models_dir,
+};
 use futures_util::{StreamExt, future::Abortable};
 use reqwest::{Client, Url};
 use serde::Deserialize;
@@ -217,7 +219,7 @@ pub async fn model_files(repo_id: &str) -> Result<HuggingFaceRepoDetails, String
                 .map(|path| path.is_file())
                 .unwrap_or(false);
             HuggingFaceFile {
-                quantization: infer_quantization(&file.path),
+                quantization: quantization_from_filename(&file.path),
                 is_mmproj: file.path.to_ascii_lowercase().contains("mmproj"),
                 size_bytes: file.size,
                 downloaded,
@@ -502,20 +504,6 @@ fn validate_gguf_filename(filename: &str) -> Result<(), String> {
         return Err("only GGUF files can be downloaded".to_string());
     }
     Ok(())
-}
-
-fn infer_quantization(filename: &str) -> Option<String> {
-    let upper = filename.to_ascii_uppercase();
-    const QUANTS: &[&str] = &[
-        "IQ1_S", "IQ1_M", "IQ2_XXS", "IQ2_XS", "IQ2_S", "IQ2_M", "IQ3_XXS", "IQ3_XS", "IQ3_S",
-        "IQ3_M", "IQ4_XS", "IQ4_NL", "Q2_K", "Q3_K_S", "Q3_K_M", "Q3_K_L", "Q4_0", "Q4_1",
-        "Q4_K_S", "Q4_K_M", "Q5_0", "Q5_1", "Q5_K_S", "Q5_K_M", "Q6_K", "Q8_0", "F16", "BF16",
-        "F32",
-    ];
-    QUANTS
-        .iter()
-        .find(|quant| upper.contains(**quant))
-        .map(|value| (*value).to_string())
 }
 
 fn vision_capable(repo_id: &str, tags: &[String], tasks: &[String]) -> bool {

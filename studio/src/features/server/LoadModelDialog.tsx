@@ -6,7 +6,7 @@ import { Modal } from "../../components/ui/Modal";
 import { SegmentedField } from "../../components/ui/SegmentedField";
 import { createDefaultModelConfig, type ModelConfig } from "../../lib/config";
 import type { ServerStatus } from "../../lib/tauri";
-import { modelDisplayName, modelFileName, type CatalogModel } from "../models/types";
+import { runnableModels, modelDisplayName, modelFileName, type CatalogModel } from "../models/types";
 import { LoadModelSettingsPage } from "./LoadModelSettingsPage";
 
 type SortMode = "recent" | "size" | "name";
@@ -63,9 +63,10 @@ export function LoadModelDialog({
 
   const filteredModels = useMemo(() => {
     const normalized = query.trim().toLowerCase();
+    const runnable = runnableModels(allModels);
     const filtered = !normalized
-      ? [...allModels]
-      : allModels.filter((model) =>
+      ? runnable
+      : runnable.filter((model) =>
           [
             modelDisplayName(model.path),
             model.publisher,
@@ -101,12 +102,7 @@ export function LoadModelDialog({
     setSelectedModel(model);
     setDraft(
       saved
-        ? {
-            ...saved,
-            speculativeMode: saved.speculativeMode === "mtp" && !model.supportsMtp
-              ? "none"
-              : saved.speculativeMode,
-          }
+        ? { ...saved }
         : {
             ...createDefaultModelConfig(),
             chatTemplate: model.chatTemplate ?? "",

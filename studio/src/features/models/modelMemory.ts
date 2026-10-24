@@ -112,6 +112,11 @@ type LoadOptions = {
   keyType: string;
   valueType: string;
   unknownArgs: boolean;
+  microBatch: number;
+  batchSize: number;
+  parallelSlots: number;
+  swaFull: boolean;
+  kvUnified: boolean;
 };
 
 function effectiveOptions(config: ModelConfig): LoadOptions {
@@ -122,17 +127,38 @@ function effectiveOptions(config: ModelConfig): LoadOptions {
     keyType: "f16",
     valueType: "f16",
     unknownArgs: false,
+    microBatch: config.microBatchSize ?? 512,
+    batchSize: config.batchSize ?? 2048,
+    parallelSlots: config.parallelSlots ?? 4,
+    swaFull: false,
+    kvUnified: config.parallelSlots === null,
   };
 
   const valueFlags = new Set([
     "--gpu-layers", "-ngl", "--n-gpu-layers", "--ctx-size", "-c",
     "--cache-type-k", "-ctk", "--cache-type-v", "-ctv",
+    "--ubatch-size", "-ub", "--parallel", "-np", "--batch-size", "-b",
   ]);
   const args = config.extraArgs;
+  let explicitKvUnified = false;
   for (let i = 0; i < args.length; i += 1) {
     const raw = args[i];
     const equals = raw.indexOf("=");
     const flag = equals < 0 ? raw : raw.slice(0, equals);
+    if (flag === "--swa-full") {
+      settings.swaFull = true;
+      continue;
+    }
+    if (flag === "--no-kv-unified" || flag === "-no-kvu") {
+      settings.kvUnified = false;
+      explicitKvUnified = true;
+      continue;
+    }
+    if (flag === "--kv-unified" || flag === "-kvu") {
+      settings.kvUnified = true;
+      explicitKvUnified = true;
+      continue;
+    }
     if (flag === "--no-kv-offload") {
       settings.kvOffload = false;
       continue;
@@ -156,12 +182,29 @@ function effectiveOptions(config: ModelConfig): LoadOptions {
       settings.valueType = value.toLowerCase();
     } else {
       const number = Number(value);
+      if ((flag === "--parallel" || flag === "-np") && number === -1) {
+        settings.parallelSlots = 4;
+        settings.kvUnified = true;
+        continue;
+      }
       if (!Number.isSafeInteger(number) || number < 0) {
         settings.unknownArgs = true;
         continue;
       }
-      if (flag === "--ctx-size" || flag === "-c") settings.context = number || null;
-      else settings.gpuLayers = number;
+      if (flag === "--ctx-size" || flag === "-c") {
+        settings.context = number || null;
+      } else if (flag === "--ubatch-size" || flag === "-ub") {
+        settings.microBatch = number;
+      } else if (flag === "--parallel" || flag === "-np") {
+        settings.parallelSlots = number;
+        if (!explicitKvUnified) {
+          settings.kvUnified = false;
+        }
+      } else if (flag === "--batch-size" || flag === "-b") {
+        settings.batchSize = number;
+      } else {
+        settings.gpuLayers = number;
+      }
     }
   }
   return settings;
@@ -208,9 +251,12 @@ function kvPlacement(
 
   // llama.cpp rounds the KV allocation to a backend/attention-dependent cell
   // count. This does not include output or compute buffers.
-  const padding = flashAttention ? 256 : 32;
+  const padding = flashAttention || model.architecture === "gemma4" ? 256 : 32;
   const context = Math.ceil(options.context / padding) * padding;
   const actualLayers = perLayerCache?.length ?? layers;
+  const maxValueWidth = perLayerCache
+    ? Math.max(...perLayerCache.map((cache) => cache.kvHeads * (cache.valueLength ?? valueLength)))
+    : null;
   const gpuLayers = options.kvOffload
     ? Math.min(layers, Math.max(0, options.gpuLayers - 1))
     : 0;
@@ -220,8 +266,30 @@ function kvPlacement(
     const cache = perLayerCache?.[index];
     const layerHeads = cache?.kvHeads ?? kvHeads;
     if (layerHeads === null || !Number.isSafeInteger(layerHeads) || layerHeads < 0) return null;
-    const keyBytes = layerHeads ? cacheLayerBytes(layerHeads * keyLength, context, keyType) : 0;
-    const valueBytes = layerHeads ? cacheLayerBytes(layerHeads * valueLength, context, valueType) : 0;
+    const layerKeyLength = cache?.keyLength ?? keyLength;
+    const layerValueLength = cache?.valueLength ?? valueLength;
+    if (!Number.isSafeInteger(layerKeyLength) || layerKeyLength <= 0
+      || !Number.isSafeInteger(layerValueLength) || layerValueLength <= 0) return null;
+    let layerContext = context;
+    if (model.architecture === "gemma4" && !options.kvUnified) {
+      const slots = Math.max(1, options.parallelSlots);
+      layerContext = Math.ceil(Math.floor(context / slots) / 256) * 256 * slots;
+    }
+    if (cache?.slidingWindow && !options.swaFull) {
+      const slots = Math.max(1, options.parallelSlots);
+      const perSlotContext = options.kvUnified
+        ? context
+        : Math.ceil(Math.floor(context / slots) / 256) * 256;
+      const microBatch = Math.min(options.microBatch || options.batchSize, options.batchSize, context);
+      const window = cache.slidingWindow * (options.kvUnified ? slots : 1);
+      const cells = Math.min(perSlotContext, window + microBatch);
+      layerContext = Math.ceil(cells / 256) * 256 * (options.kvUnified ? 1 : slots);
+    }
+    const keyBytes = layerHeads ? cacheLayerBytes(layerHeads * layerKeyLength, layerContext, keyType) : 0;
+    const valueWidth = !flashAttention && maxValueWidth !== null
+      ? maxValueWidth
+      : layerHeads * layerValueLength;
+    const valueBytes = layerHeads ? cacheLayerBytes(valueWidth, layerContext, valueType) : 0;
     if (keyBytes === null || valueBytes === null) return null;
     const recurrentBytes = cache?.recurrentBytes ?? 0;
     if (!Number.isSafeInteger(recurrentBytes) || recurrentBytes < 0) return null;
@@ -246,10 +314,12 @@ export function estimateModelMemory(
   const mainWeights = weightPlacement(model, options.gpuLayers);
   if (!mainWeights) notes.push("Weight placement unavailable: incomplete GGUF tensor profile or automatic GPU offload.");
 
-  const hasDraft = config.speculativeMode === "draft";
-  const draftWeights = hasDraft && draftModel
-    ? weightPlacement(draftModel, config.draftGpuLayers)
-    : { cpu: 0, gpu: 0 };
+  const hasDraft = config.speculativeMode === "draft"
+    || (config.speculativeMode === "mtp" && Boolean(config.draftModelPath));
+  let draftWeights: Placement | null = { cpu: 0, gpu: 0 };
+  if (hasDraft) {
+    draftWeights = draftModel ? weightPlacement(draftModel, config.draftGpuLayers) : null;
+  }
   if (hasDraft) {
     if (!draftWeights) notes.push("Draft model weight placement unavailable.");
     notes.push("Draft-model KV cache is excluded.");

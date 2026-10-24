@@ -290,7 +290,7 @@ function DownloadOptionSelector({
   const activity = activities.find((candidate) => candidate.downloadId === downloadId);
   const downloading = activity?.status === "downloading";
   const stopping = activity?.status === "stopping";
-  const isDownloaded = file.downloaded || activity?.status === "completed";
+  const isDownloaded = file.downloaded;
   const percent = activity ? progressPercent(activity) : null;
 
   return (
@@ -304,16 +304,7 @@ function DownloadOptionSelector({
           options={files.map((candidate) => ({
             value: candidate.filename,
             label: candidate.filename + " · " + formatBytes(candidate.sizeBytes),
-            badge:
-              candidate.downloaded ||
-              activities.some(
-                (activity) =>
-                  activity.downloadId ===
-                    repo.source + "::" + repo.repoId + "::" + candidate.filename &&
-                  activity.status === "completed",
-              )
-                ? "Downloaded"
-                : undefined,
+            badge: candidate.downloaded ? "Downloaded" : undefined,
           }))}
           onChange={setSelectedFilename}
         />

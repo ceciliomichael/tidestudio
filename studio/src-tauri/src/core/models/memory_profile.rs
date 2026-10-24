@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::collections::BTreeMap;
 use std::{
     fs::File,
     io::{Seek, SeekFrom},
@@ -22,16 +23,81 @@ pub struct ModelMemoryProfile {
 }
 
 /// Per-block cache requirements. Recurrent bytes are independent of context length.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CacheLayer {
     pub kv_heads: u64,
     pub recurrent_bytes: u64,
+    pub key_length: Option<u64>,
+    pub value_length: Option<u64>,
+    pub sliding_window: Option<u64>,
+}
+
+pub struct GemmaCacheLayout<'a> {
+    pub kv_heads: &'a [u64],
+    pub sliding_pattern: &'a [u64],
+    pub shared_layers: u64,
+    pub key_length: u64,
+    pub value_length: u64,
+    pub sliding_key_length: u64,
+    pub sliding_value_length: u64,
+    pub window: u64,
+}
+
+impl GemmaCacheLayout<'_> {
+    pub fn layers(&self, blocks: usize) -> Option<Vec<CacheLayer>> {
+        if blocks == 0
+            || self.kv_heads.len() != blocks
+            || self.sliding_pattern.len() != blocks
+            || self.shared_layers >= blocks as u64
+            || self.window == 0
+            || [
+                self.key_length,
+                self.value_length,
+                self.sliding_key_length,
+                self.sliding_value_length,
+            ]
+            .contains(&0)
+            || self.sliding_pattern.iter().any(|value| *value > 1)
+            || self.kv_heads.contains(&0)
+        {
+            return None;
+        }
+        let allocated = blocks - self.shared_layers as usize;
+        Some(
+            (0..blocks)
+                .map(|index| {
+                    let sliding = self.sliding_pattern[index] == 1;
+                    CacheLayer {
+                        // Later layers reuse earlier cache tensors instead of allocating new ones.
+                        kv_heads: if index < allocated {
+                            self.kv_heads[index]
+                        } else {
+                            0
+                        },
+                        recurrent_bytes: 0,
+                        key_length: Some(if sliding {
+                            self.sliding_key_length
+                        } else {
+                            self.key_length
+                        }),
+                        value_length: Some(if sliding {
+                            self.sliding_value_length
+                        } else {
+                            self.value_length
+                        }),
+                        sliding_window: if sliding { Some(self.window) } else { None },
+                    }
+                })
+                .collect(),
+        )
+    }
 }
 
 pub struct TensorScan {
     pub total_parameters: u128,
     pub expert_parameters: u128,
+    pub tensor_elements: BTreeMap<u32, u128>,
     pub memory: Option<ModelMemoryProfile>,
 }
 
@@ -59,6 +125,7 @@ pub fn scan_tensors(
     let mut total_parameters = 0_u128;
     let mut expert_parameters = 0_u128;
     let mut tensors = Vec::new();
+    let mut tensor_elements = BTreeMap::new();
 
     for _ in 0..tensor_count {
         let name = read_string(file)?;
@@ -69,7 +136,11 @@ pub fn scan_tensors(
                 .checked_mul(u128::from(read_u64(file)?))
                 .ok_or_else(|| "GGUF tensor parameter count overflow".to_string())?;
         }
-        let _tensor_type = read_u32(file)?;
+        let tensor_type = read_u32(file)?;
+        let type_elements = tensor_elements.entry(tensor_type).or_insert(0_u128);
+        *type_elements = type_elements
+            .checked_add(elements)
+            .ok_or_else(|| "GGUF tensor-type parameter count overflow".to_string())?;
         let offset = read_u64(file)?;
         total_parameters = total_parameters
             .checked_add(elements)
@@ -91,6 +162,7 @@ pub fn scan_tensors(
     Ok(TensorScan {
         total_parameters,
         expert_parameters,
+        tensor_elements,
         memory,
     })
 }
@@ -170,6 +242,36 @@ mod tests {
         io::Write,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[test]
+    fn gemma_cache_dimensions_follow_layer_types_and_exclude_shared_allocations() {
+        let heads = [8, 1, 8, 1];
+        let pattern = [1, 0, 1, 0];
+        let mut layout = GemmaCacheLayout {
+            kv_heads: &heads,
+            sliding_pattern: &pattern,
+            shared_layers: 2,
+            key_length: 512,
+            value_length: 512,
+            sliding_key_length: 256,
+            sliding_value_length: 256,
+            window: 1024,
+        };
+        let layers = layout.layers(4).unwrap();
+        assert_eq!(layers[0].kv_heads, 8);
+        assert_eq!(layers[0].key_length, Some(256));
+        assert_eq!(layers[0].sliding_window, Some(1024));
+        assert_eq!(layers[1].key_length, Some(512));
+        assert_eq!(layers[1].sliding_window, None);
+        assert_eq!(layers[2].kv_heads, 0);
+        assert_eq!(layers[3].kv_heads, 0);
+        layout.shared_layers = 4;
+        assert!(layout.layers(4).is_none());
+        layout.shared_layers = 0;
+        assert!(layout.layers(3).is_none());
+        layout.sliding_pattern = &[1, 2, 1, 0];
+        assert!(layout.layers(4).is_none());
+    }
 
     #[test]
     fn groups_layer_output_and_shared_bytes_without_reading_tensor_data() {

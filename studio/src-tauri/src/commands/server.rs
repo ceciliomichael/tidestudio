@@ -120,9 +120,19 @@ fn finish_server_start(
     ))
 }
 
+fn startup_error_with_logs(error: String, logs: &[String]) -> String {
+    let start = logs.len().saturating_sub(20);
+    let diagnostics = logs[start..].join("\n");
+    let diagnostics: String = diagnostics.chars().take(12_000).collect();
+    if diagnostics.is_empty() {
+        return error;
+    }
+    format!("{error}\n\nllama.cpp output:\n{diagnostics}")
+}
+
 fn cleanup_failed_start(app: &tauri::AppHandle, loading_status: &ServerStatus, error: String) {
     let state = app.state::<AppState>();
-    let was_jit = {
+    let (was_jit, error) = {
         let Ok(mut servers) = state.servers.lock() else {
             return;
         };
@@ -130,8 +140,9 @@ fn cleanup_failed_start(app: &tauri::AppHandle, loading_status: &ServerStatus, e
             return;
         }
         let was_jit = servers.is_jit(loading_status.port);
+        let error = startup_error_with_logs(error, &servers.logs(loading_status.port));
         let _ = servers.stop(loading_status.port);
-        was_jit
+        (was_jit, error)
     };
 
     if was_jit {
@@ -499,6 +510,26 @@ pub async fn server_logs(app: tauri::AppHandle, port: u16) -> Result<Vec<String>
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Write};
+
+    #[test]
+    fn startup_failures_include_bounded_runtime_diagnostics() {
+        let logs = vec!["[stderr] unsupported MTP model architecture".to_string()];
+        let error = startup_error_with_logs("worker exited".to_string(), &logs);
+        assert!(error.contains("worker exited"));
+        assert!(error.contains("unsupported MTP model architecture"));
+        assert_eq!(
+            startup_error_with_logs("worker exited".to_string(), &[]),
+            "worker exited"
+        );
+
+        let mut logs = vec!["old startup line".to_string(); 25];
+        logs.push("final runtime failure".to_string());
+        let error = startup_error_with_logs("failed".to_string(), &logs);
+        assert_eq!(error.matches("old startup line").count(), 19);
+        assert!(error.contains("final runtime failure"));
+        let error = startup_error_with_logs("failed".to_string(), &["\u{e9}".repeat(20_000)]);
+        assert_eq!(error.chars().filter(|c| *c == '\u{e9}').count(), 12_000);
+    }
 
     fn probe_mock_worker(health_ok: bool, response_model_id: &str) -> bool {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind test worker");

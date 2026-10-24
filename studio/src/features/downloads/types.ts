@@ -18,6 +18,7 @@ export type ModelCapabilities = {
 export type GgufInspection = {
   architecture: string | null;
   modelName: string | null;
+  quantization: string | null;
   chatTemplate: string | null;
   capabilities: ModelCapabilities;
 };

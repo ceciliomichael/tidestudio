@@ -1,6 +1,7 @@
 use crate::core::{
     backends::ManagedInference,
     config::{ServerConfig, SpeculativeMode},
+    models::{CapabilityHints, GgufInspection, inspect_gguf},
     process::hide_console,
 };
 use std::{
@@ -106,9 +107,6 @@ pub fn spawn_llama_server(
     match config.model_category.as_str() {
         "LLM" => {
             add_prompt_args(&mut command, config);
-            if config.speculative_mode == SpeculativeMode::Mtp && !config.supports_mtp {
-                return Err("MTP speculative decoding is not supported by this model".to_string());
-            }
             add_speculative_args(&mut command, config)?;
         }
         "Embedding" => {
@@ -117,7 +115,10 @@ pub fn spawn_llama_server(
                 command.arg("--pooling").arg(&config.embedding_pooling);
             }
         }
-        "Drafter" => {}
+        "Drafter" => return Err(
+            "Drafter models must be selected from a target model's speculative decoding settings"
+                .to_string(),
+        ),
         "DECISION" => add_decision_runtime_args(&mut command, config),
         _ => {}
     }
@@ -194,40 +195,58 @@ fn add_prompt_args(command: &mut Command, config: &ServerConfig) {
     }
 }
 
+fn inspect_speculative_model(path: &str) -> Result<GgufInspection, String> {
+    let filename = Path::new(path)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    inspect_gguf(
+        Path::new(path),
+        CapabilityHints {
+            repo_id: "",
+            filename,
+            tags: &[],
+            pipeline_tag: None,
+        },
+    )
+}
+
 fn add_speculative_args(command: &mut Command, config: &ServerConfig) -> Result<(), String> {
+    if config.speculative_mode == SpeculativeMode::None {
+        return Ok(());
+    }
+    let draft_path = config.draft_model_path.trim();
+    let uses_external_model;
     match config.speculative_mode {
-        SpeculativeMode::None => return Ok(()),
+        SpeculativeMode::None => unreachable!(),
         SpeculativeMode::Mtp => {
+            uses_external_model = !draft_path.is_empty();
+            if uses_external_model && !Path::new(draft_path).is_file() {
+                return Err(format!("MTP model does not exist: {draft_path}"));
+            }
             command.arg("--spec-type").arg("draft-mtp");
         }
         SpeculativeMode::Draft => {
-            let draft_model_path = config.draft_model_path.trim();
-
-            if draft_model_path.is_empty() {
+            if draft_path.is_empty() {
                 return Err(
                     "draft model path is required when speculative mode is Draft".to_string(),
                 );
             }
-
-            let draft_model = Path::new(draft_model_path);
-            if !draft_model.is_file() {
-                return Err(format!(
-                    "draft model does not exist: {}",
-                    draft_model.display()
-                ));
+            let draft = inspect_speculative_model(draft_path)?;
+            if matches!(
+                draft.architecture.as_deref(),
+                Some("gemma4-assistant" | "gemma4_assistant")
+            ) {
+                return Err("Gemma MTP assistants require MTP mode".to_string());
             }
-
-            command
-                .arg("--spec-type")
-                .arg("draft-simple")
-                .arg("--spec-draft-model")
-                .arg(draft_model_path);
-
-            if let Some(draft_gpu_layers) = config.draft_gpu_layers {
-                command
-                    .arg("--spec-draft-ngl")
-                    .arg(draft_gpu_layers.to_string());
-            }
+            uses_external_model = true;
+            command.arg("--spec-type").arg("draft-simple");
+        }
+    }
+    if uses_external_model {
+        command.arg("--spec-draft-model").arg(draft_path);
+        if let Some(layers) = config.draft_gpu_layers {
+            command.arg("--spec-draft-ngl").arg(layers.to_string());
         }
     }
 
@@ -292,6 +311,98 @@ mod tests {
             .get_args()
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect()
+    }
+
+    fn test_gguf(directory: &Path, name: &str, architecture: &str) -> String {
+        use std::io::Write;
+        let path = directory.join(name);
+        let mut file = std::fs::File::create(&path).unwrap();
+        file.write_all(b"GGUF").unwrap();
+        file.write_all(&3_u32.to_le_bytes()).unwrap();
+        file.write_all(&0_u64.to_le_bytes()).unwrap();
+        file.write_all(&3_u64.to_le_bytes()).unwrap();
+        fn string(file: &mut std::fs::File, value: &str) {
+            file.write_all(&(value.len() as u64).to_le_bytes()).unwrap();
+            file.write_all(value.as_bytes()).unwrap();
+        }
+        for (key, value) in [
+            ("general.architecture", architecture),
+            ("tokenizer.ggml.model", "llama"),
+        ] {
+            string(&mut file, key);
+            file.write_all(&8_u32.to_le_bytes()).unwrap();
+            string(&mut file, value);
+        }
+        string(&mut file, "tokenizer.ggml.tokens");
+        file.write_all(&9_u32.to_le_bytes()).unwrap();
+        file.write_all(&8_u32.to_le_bytes()).unwrap();
+        file.write_all(&1_u64.to_le_bytes()).unwrap();
+        string(&mut file, "hello");
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn mtp_launch_defers_support_and_pairing_to_llama_cpp() {
+        let directory =
+            std::env::temp_dir().join(format!("tidestudio-mtp-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&directory).unwrap();
+        let mut config = model_config();
+        config.model_path = test_gguf(&directory, "gemma-4-12b-it.gguf", "gemma4");
+        config.speculative_mode = SpeculativeMode::Mtp;
+        let mut command = Command::new("llama-server");
+        config.supports_mtp = false;
+        add_speculative_args(&mut command, &config).unwrap();
+        assert_eq!(command_args(&command), vec!["--spec-type", "draft-mtp"]);
+        let mut command = Command::new("llama-server");
+        config.draft_model_path =
+            test_gguf(&directory, "mtp-gemma-4-12b-it.gguf", "gemma4-assistant");
+        config.draft_gpu_layers = Some(12);
+        add_speculative_args(&mut command, &config).unwrap();
+        assert_eq!(
+            command_args(&command),
+            vec![
+                "--spec-type",
+                "draft-mtp",
+                "--spec-draft-model",
+                &config.draft_model_path,
+                "--spec-draft-ngl",
+                "12"
+            ]
+        );
+
+        config.speculative_mode = SpeculativeMode::Draft;
+        assert!(
+            add_speculative_args(&mut Command::new("llama-server"), &config)
+                .unwrap_err()
+                .contains("require MTP")
+        );
+        config.speculative_mode = SpeculativeMode::Mtp;
+        config.draft_model_path =
+            test_gguf(&directory, "mtp-gemma-4-31b-it.gguf", "gemma4-assistant");
+        let mut command = Command::new("llama-server");
+        add_speculative_args(&mut command, &config).unwrap();
+        assert!(command_args(&command).contains(&config.draft_model_path));
+        config.draft_model_path = directory
+            .join("missing.gguf")
+            .to_string_lossy()
+            .into_owned();
+        assert!(
+            add_speculative_args(&mut Command::new("llama-server"), &config)
+                .unwrap_err()
+                .contains("does not exist")
+        );
+        config.draft_model_path.clear();
+        config.draft_gpu_layers = None;
+
+        config.model_category = "Drafter".to_string();
+        let result = spawn_llama_server(Path::new("nonexistent.exe"), &config, "test", None);
+        assert!(matches!(result, Err(message) if message.contains("Drafter models must")));
+
+        config.model_path = test_gguf(&directory, "Qwen3.5-MTP.gguf", "qwen35");
+        let mut command = Command::new("llama-server");
+        add_speculative_args(&mut command, &config).unwrap();
+        assert_eq!(command_args(&command), vec!["--spec-type", "draft-mtp"]);
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
     #[test]

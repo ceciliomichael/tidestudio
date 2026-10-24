@@ -43,46 +43,27 @@ fn delete_managed_model_in_root(
     model_path: &str,
     running_paths: &[String],
 ) -> Result<(), String> {
-    let (root, model) = validated_managed_model(root, model_path)?;
+    let (_, model) = validated_managed_model(root, model_path)?;
     if !model.is_file() {
         return Err("the selected GGUF is not a file".to_string());
     }
-    let directory = model
-        .parent()
-        .ok_or_else(|| "failed to locate the model's containing folder".to_string())?;
-    let directly_in_root = directory == root;
-
     for running_path in running_paths {
         let running_model = Path::new(running_path)
             .canonicalize()
             .map_err(|error| format!("failed to check loaded model {running_path}: {error}"))?;
-        let overlaps = if directly_in_root {
-            running_model == model
-        } else {
-            running_model.starts_with(directory)
-        };
-        if overlaps {
-            return Err("stop all models loaded from this folder before deleting it".to_string());
+        if running_model == model {
+            return Err("stop this model before deleting it".to_string());
         }
     }
 
-    if !directly_in_root {
-        return fs::remove_dir_all(directory)
-            .map_err(|error| format!("failed to delete folder {}: {error}", directory.display()));
+    let mut targets = vec![model.clone()];
+    let settings_path = settings_path_for_file(&model);
+    if settings_path.is_file() {
+        targets.push(settings_path);
     }
 
-    // A loose GGUF in the managed root must not cause the whole library to be deleted.
-    let settings_path = settings_path_for_file(&model);
-    fs::remove_file(&model)
-        .map_err(|error| format!("failed to delete {}: {error}", model.display()))?;
-    if settings_path.is_file() {
-        fs::remove_file(&settings_path).map_err(|error| {
-            format!(
-                "model deleted, but failed to delete {}: {error}",
-                settings_path.display()
-            )
-        })?;
-    }
+    trash::delete_all(&targets)
+        .map_err(|error| format!("failed to move model to the Recycle Bin: {error}"))?;
 
     Ok(())
 }
@@ -178,19 +159,25 @@ mod tests {
     }
 
     #[test]
-    fn deletes_entire_containing_folder_including_projectors_and_other_models() {
+    fn recycles_only_selected_gguf_and_sidecar_preserving_project_folder() {
         let root = TestModelsRoot::new();
         let model = root.file("publisher/repo/model-Q4.gguf");
-        root.file("publisher/repo/mmproj-F16.gguf");
-        root.file("publisher/repo/model-Q8.gguf");
-        root.file("publisher/repo/model-Q4.gguf.tidestudio.json");
+        let projector = root.file("publisher/repo/mmproj-F16.gguf");
+        let sibling = root.file("publisher/repo/model-Q8.gguf");
+        let companion = root.file("publisher/repo/MTP/assistant.gguf");
+        let sidecar = root.file("publisher/repo/model-Q4.gguf.tidestudio.json");
+        let sibling_sidecar = root.file("publisher/repo/model-Q8.gguf.tidestudio.json");
         let other_model = root.file("publisher/other/keep.gguf");
 
         delete_managed_model_in_root(&root.0, &model_path(&model), &[])
-            .expect("delete model folder");
+            .expect("recycle selected GGUF");
 
-        assert!(!root.0.join("publisher/repo").exists());
-        assert!(other_model.exists());
+        assert!(!model.exists());
+        assert!(!sidecar.exists());
+        for preserved in [projector, sibling, companion, sibling_sidecar, other_model] {
+            assert!(preserved.exists());
+        }
+        assert!(root.0.join("publisher/repo").is_dir());
         assert!(root.0.exists());
     }
 
@@ -211,17 +198,37 @@ mod tests {
     }
 
     #[test]
-    fn refuses_folder_deletion_while_sibling_model_is_loaded() {
+    fn permits_deleting_unloaded_model_while_its_sibling_is_loaded() {
         let root = TestModelsRoot::new();
         let model = root.file("publisher/repo/model-Q4.gguf");
         let running = root.file("publisher/repo/model-Q8.gguf");
 
-        let result =
-            delete_managed_model_in_root(&root.0, &model_path(&model), &[model_path(&running)]);
+        delete_managed_model_in_root(&root.0, &model_path(&model), &[model_path(&running)])
+            .expect("recycle unloaded model only");
 
-        assert!(result.is_err());
-        assert!(model.exists());
+        assert!(!model.exists());
         assert!(running.exists());
+        assert!(root.0.join("publisher/repo").is_dir());
+    }
+
+    #[test]
+    fn refuses_recycling_the_loaded_model_itself() {
+        let root = TestModelsRoot::new();
+        let model = root.file("publisher/repo/model.gguf");
+        assert!(
+            delete_managed_model_in_root(&root.0, &model_path(&model), &[model_path(&model)])
+                .is_err()
+        );
+        assert!(model.exists());
+    }
+
+    #[test]
+    fn preserves_empty_parent_folder_after_recycling_its_only_model() {
+        let root = TestModelsRoot::new();
+        let model = root.file("publisher/repo/model.gguf");
+        delete_managed_model_in_root(&root.0, &model_path(&model), &[]).unwrap();
+        assert!(root.0.join("publisher/repo").is_dir());
+        assert!(!model.exists());
     }
 
     #[test]

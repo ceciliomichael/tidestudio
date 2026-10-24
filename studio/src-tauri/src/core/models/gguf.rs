@@ -1,4 +1,5 @@
-use super::memory_profile::{CacheLayer, ModelMemoryProfile, scan_tensors};
+use super::memory_profile::{CacheLayer, GemmaCacheLayout, ModelMemoryProfile, scan_tensors};
+use super::quantization::inspected_quantization;
 use serde::Serialize;
 use std::{
     fs::File,
@@ -36,6 +37,7 @@ pub struct GgufInspection {
     pub memory_profile: Option<ModelMemoryProfile>,
     pub architecture: Option<String>,
     pub model_name: Option<String>,
+    pub quantization: Option<String>,
     pub parameter_size: Option<String>,
     pub context_length: Option<u64>,
     pub gpu_layer_count: Option<u64>,
@@ -79,6 +81,7 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
 
     let mut architecture = None;
     let mut model_name = None;
+    let mut file_type = None;
     let mut parameter_size = None;
     let mut parameter_count = None;
     let mut context_length = None;
@@ -102,6 +105,11 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
     let mut ssm_groups = None;
     let mut ssm_conv = None;
     let mut shortconv_cache = None;
+    let mut sliding_pattern = None;
+    let mut sliding_window = None;
+    let mut shared_kv_layers = 0;
+    let mut sliding_key_length = None;
+    let mut sliding_value_length = None;
 
     for _ in 0..metadata_count {
         let key = read_string(&mut file)?;
@@ -111,6 +119,7 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
         let capture_value = lower_key == "general.architecture"
             || lower_key == "general.alignment"
             || lower_key == "general.name"
+            || lower_key == "general.file_type"
             || lower_key == "general.size_label"
             || lower_key == "general.parameter_count"
             || lower_key == "general.tags"
@@ -121,6 +130,10 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
             || lower_key.ends_with(".attention.head_count_kv")
             || lower_key.ends_with(".attention.key_length")
             || lower_key.ends_with(".attention.value_length")
+            || lower_key.ends_with(".attention.key_length_swa")
+            || lower_key.ends_with(".attention.value_length_swa")
+            || lower_key.ends_with(".attention.sliding_window")
+            || lower_key.ends_with(".attention.shared_kv_layers")
             || lower_key.ends_with(".nextn_predict_layers")
             || lower_key.ends_with(".full_attention_interval")
             || lower_key.ends_with(".ssm.inner_size")
@@ -135,6 +148,9 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
 
         let value = if lower_key.ends_with(".attention.head_count_kv") && value_type == 9 {
             per_layer_kv_heads = read_small_integer_array(&mut file)?;
+            None
+        } else if lower_key.ends_with(".attention.sliding_window_pattern") && value_type == 9 {
+            sliding_pattern = read_small_integer_array(&mut file)?;
             None
         } else if tokenizer_metadata_key {
             let value_hash = fingerprint_value(&mut file, value_type)?;
@@ -156,6 +172,9 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
             }
             "general.architecture" => architecture = value.clone(),
             "general.name" => model_name = value.clone(),
+            "general.file_type" => {
+                file_type = value.as_deref().and_then(|value| value.parse::<u32>().ok())
+            }
             "general.size_label" => parameter_size = value.clone(),
             "general.parameter_count" => {
                 parameter_count = value
@@ -200,6 +219,21 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
                     attention_value_length =
                         value.as_deref().and_then(|value| value.parse::<u64>().ok());
                 }
+            }
+            _ if lower_key.ends_with(".attention.sliding_window") => {
+                sliding_window = value.as_deref().and_then(|v| v.parse::<u64>().ok());
+            }
+            _ if lower_key.ends_with(".attention.shared_kv_layers") => {
+                shared_kv_layers = value
+                    .as_deref()
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(0);
+            }
+            _ if lower_key.ends_with(".attention.key_length_swa") => {
+                sliding_key_length = value.as_deref().and_then(|v| v.parse::<u64>().ok());
+            }
+            _ if lower_key.ends_with(".attention.value_length_swa") => {
+                sliding_value_length = value.as_deref().and_then(|v| v.parse::<u64>().ok());
             }
             _ if lower_key.ends_with(".nextn_predict_layers") => {
                 nextn_layers = value.as_deref().and_then(|v| v.parse().ok()).unwrap_or(0);
@@ -279,6 +313,7 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
         hints,
     );
     let tokenizer_fingerprint = build_tokenizer_fingerprint(tokenizer_metadata);
+    let quantization = inspected_quantization(file_type, &tensor_counts.tensor_elements);
     let mut memory_profile = tensor_counts.memory;
     if let (Some(profile), Some(architecture), Some(blocks)) = (
         &mut memory_profile,
@@ -318,17 +353,51 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
                                     CacheLayer {
                                         kv_heads: heads,
                                         recurrent_bytes: 0,
+                                        ..CacheLayer::default()
                                     }
                                 } else {
                                     CacheLayer {
                                         kv_heads: 0,
                                         recurrent_bytes,
+                                        ..CacheLayer::default()
                                     }
                                 }
                             })
                             .collect(),
                     );
                 }
+            }
+        } else if architecture == "gemma4" {
+            let heads = per_layer_kv_heads
+                .or_else(|| attention_head_count_kv.map(|heads| vec![heads; blocks as usize]));
+            if let (
+                Some(heads),
+                Some(pattern),
+                Some(key),
+                Some(value),
+                Some(swa_key),
+                Some(swa_value),
+                Some(window),
+            ) = (
+                heads,
+                sliding_pattern,
+                attention_key_length,
+                attention_value_length,
+                sliding_key_length,
+                sliding_value_length,
+                sliding_window,
+            ) {
+                profile.cache_layers = GemmaCacheLayout {
+                    kv_heads: &heads,
+                    sliding_pattern: &pattern,
+                    shared_layers: shared_kv_layers,
+                    key_length: key,
+                    value_length: value,
+                    sliding_key_length: swa_key,
+                    sliding_value_length: swa_value,
+                    window,
+                }
+                .layers(profile.layer_bytes.len());
             }
         } else if matches!(architecture, "lfm2" | "lfm2moe") {
             if let (Some(heads), Some(cache), Some(embedding)) =
@@ -346,6 +415,7 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
                             .map(|kv_heads| CacheLayer {
                                 kv_heads,
                                 recurrent_bytes: if kv_heads == 0 { recurrent_bytes } else { 0 },
+                                ..CacheLayer::default()
                             })
                             .collect(),
                     );
@@ -358,6 +428,7 @@ pub fn inspect_gguf(path: &Path, hints: CapabilityHints<'_>) -> Result<GgufInspe
         memory_profile,
         architecture,
         model_name,
+        quantization,
         parameter_size,
         context_length,
         gpu_layer_count,
@@ -564,6 +635,13 @@ fn infer_capabilities(
 
     let drafter_evidence = evidence([
         (
+            matches!(
+                architecture_lower.as_str(),
+                "gemma4-assistant" | "gemma4_assistant"
+            ),
+            "architecture=gemma4-assistant identifies an MTP companion".to_string(),
+        ),
+        (
             metadata_haystack.contains("draft") || metadata_haystack.contains("eagle"),
             "GGUF metadata contains draft-model markers".to_string(),
         ),
@@ -584,7 +662,11 @@ fn infer_capabilities(
     }
     .to_string();
 
-    let mtp_metadata = metadata_haystack.contains("mtp");
+    let mtp_metadata = metadata_haystack.contains("mtp")
+        || matches!(
+            architecture_lower.as_str(),
+            "gemma4" | "gemma4moe" | "gemma4-assistant" | "gemma4_assistant"
+        );
     let mtp_name = name_haystack.contains("mtp");
     let mtp = capability_signal(
         mtp_metadata || mtp_name,
@@ -856,13 +938,15 @@ fn read_value_text(file: &mut File, value_type: u32) -> Result<Option<String>, S
 fn read_small_integer_array(file: &mut File) -> Result<Option<Vec<u64>>, String> {
     let kind = read_u32(file)?;
     let count = read_u64(file)?;
-    if count > 65_536 || !matches!(kind, 4 | 5) {
+    if count > 65_536 || !matches!(kind, 4 | 5 | 7) {
         skip_array_elements(file, kind, count)?;
         return Ok(None);
     }
     let mut values = Vec::with_capacity(count as usize);
     for _ in 0..count {
-        let number = if kind == 4 {
+        let number = if kind == 7 {
+            u64::from(read_u8(file)?)
+        } else if kind == 4 {
             u64::from(read_u32(file)?)
         } else {
             let signed = read_i32(file)?;
@@ -1046,6 +1130,156 @@ mod tests {
         io::Write,
         time::{SystemTime, UNIX_EPOCH},
     };
+
+    #[test]
+    fn quantization_is_read_from_metadata_or_tensor_headers() {
+        for (file_type, tensor_types, expected) in [
+            (Some(2), vec![(0, 100), (2, 10000)], Some("Q4_0")),
+            (Some(32), vec![(0, 100), (30, 10000)], Some("BF16")),
+            (None, vec![(0, 100), (30, 10000)], Some("BF16")),
+            (None, vec![(12, 1000), (14, 1000)], Some("Mixed")),
+            (Some(141), vec![(0, 100), (142, 10000)], None),
+        ] {
+            let path = std::env::temp_dir()
+                .join(format!("tidestudio-quant-{}.gguf", uuid::Uuid::new_v4()));
+            let mut file = File::create(&path).unwrap();
+            file.write_all(b"GGUF").unwrap();
+            file.write_all(&3_u32.to_le_bytes()).unwrap();
+            file.write_all(&(tensor_types.len() as u64).to_le_bytes())
+                .unwrap();
+            file.write_all(&u64::from(file_type.is_some()).to_le_bytes())
+                .unwrap();
+            if let Some(kind) = file_type {
+                write_u32_metadata(&mut file, "general.file_type", kind);
+            }
+            for (index, (kind, elements)) in tensor_types.iter().enumerate() {
+                write_gguf_string(&mut file, &format!("tensor.{index}"));
+                file.write_all(&1_u32.to_le_bytes()).unwrap();
+                file.write_all(&(*elements as u64).to_le_bytes()).unwrap();
+                file.write_all(&(*kind as u32).to_le_bytes()).unwrap();
+                file.write_all(&(index as u64 * 32).to_le_bytes()).unwrap();
+            }
+            drop(file);
+            let inspection = inspect_gguf(
+                &path,
+                CapabilityHints {
+                    repo_id: "example/misleading-Q8_0",
+                    filename: "misleading-UD-Q4_K_XL.gguf",
+                    tags: &[],
+                    pipeline_tag: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(inspection.quantization.as_deref(), expected);
+            fs::remove_file(path).unwrap();
+        }
+    }
+
+    #[test]
+    fn installed_quantization_fixtures_when_configured() {
+        let Some(directory) = std::env::var_os("TIDESTUDIO_QUANT_FIXTURES") else {
+            return;
+        };
+        let root = Path::new(&directory);
+        for (relative, metadata_label, effective_label) in [
+            (
+                "unsloth/gemma-4-12B-it-qat-GGUF/gemma-4-12B-it-qat-UD-Q4_K_XL.gguf",
+                Some("Q4_0"),
+                "Q4_0",
+            ),
+            (
+                "google/gemma-4-12B-it-qat-q4_0-gguf/gemma-4-12b-it-qat-q4_0.gguf",
+                Some("Q4_0"),
+                "Q4_0",
+            ),
+            (
+                "unsloth/Qwen3.5-0.8B-MTP-GGUF/Qwen3.5-0.8B-BF16.gguf",
+                Some("BF16"),
+                "BF16",
+            ),
+            (
+                "unsloth/Qwen3.5-4B-MTP-GGUF/Qwen3.5-4B-Q8_0.gguf",
+                Some("Q8_0"),
+                "Q8_0",
+            ),
+            (
+                "prism-ml/Ternary-Bonsai-2-27B-gguf/Ternary-Bonsai-2-27B-PQ2_0.gguf",
+                None,
+                "PQ2_0",
+            ),
+        ] {
+            let inspection = inspect_gguf(
+                &root.join(relative),
+                CapabilityHints {
+                    repo_id: "local/fixture",
+                    filename: relative,
+                    tags: &[],
+                    pipeline_tag: None,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                inspection.quantization.as_deref(),
+                metadata_label,
+                "{relative}"
+            );
+            let effective = inspection
+                .quantization
+                .or_else(|| super::super::quantization_from_filename(relative));
+            assert_eq!(effective.as_deref(), Some(effective_label), "{relative}");
+            println!("{relative}: {effective_label}");
+        }
+    }
+
+    #[test]
+    fn installed_mtp_companion_when_configured() {
+        let Some(path) = std::env::var_os("TIDESTUDIO_MTP_FIXTURE") else {
+            return;
+        };
+        let path = Path::new(&path);
+        let filename = path.file_name().unwrap().to_str().unwrap();
+        let inspection = inspect_gguf(
+            path,
+            CapabilityHints {
+                repo_id: "local/fixture",
+                filename,
+                tags: &[],
+                pipeline_tag: None,
+            },
+        )
+        .expect("inspect downloaded MTP companion");
+        assert_eq!(inspection.capabilities.category, "Drafter");
+        assert!(inspection.capabilities.mtp.supported);
+    }
+
+    #[test]
+    fn gemma_assistant_is_a_companion_but_complete_mtp_models_remain_llms() {
+        for (architecture, filename, category) in [
+            ("gemma4-assistant", "mtp-gemma-4-12b-it.gguf", "Drafter"),
+            (
+                "gemma4_assistant",
+                "gemma-4-12B-it-qat-assistant-MTP-Q8_0.gguf",
+                "Drafter",
+            ),
+            ("gemma4", "gemma-4-12b-it.gguf", "LLM"),
+            ("qwen35", "Qwen3.5-4B-MTP.gguf", "LLM"),
+        ] {
+            let capabilities = infer_capabilities(
+                Some(architecture),
+                None,
+                None,
+                &[],
+                CapabilityHints {
+                    repo_id: "example/MTP-GGUF",
+                    filename,
+                    tags: &[],
+                    pipeline_tag: None,
+                },
+            );
+            assert_eq!(capabilities.category, category);
+            assert!(capabilities.mtp.supported);
+        }
+    }
 
     #[test]
     fn tool_capability_requires_specific_template_or_metadata_evidence() {
@@ -1442,6 +1676,34 @@ mod tests {
         assert_eq!(inspection.context_length, Some(131_072));
 
         fs::remove_file(path).expect("remove test gguf");
+    }
+
+    #[test]
+    fn installed_gemma_memory_fixture_when_configured() {
+        let Some(path) = std::env::var_os("TIDESTUDIO_GEMMA_FIXTURE") else {
+            return;
+        };
+        let path = Path::new(&path);
+        let inspection = inspect_gguf(
+            path,
+            CapabilityHints {
+                repo_id: "google/gemma-4-12B-it-qat-q4_0-gguf",
+                filename: "gemma-4-12b-it-qat-q4_0.gguf",
+                tags: &[],
+                pipeline_tag: None,
+            },
+        )
+        .unwrap();
+        let profile = inspection.memory_profile.as_ref().unwrap();
+        let layers = profile.cache_layers.as_ref().unwrap();
+        assert_eq!(layers.len(), 48);
+        assert_eq!(layers[0].kv_heads, 8);
+        assert_eq!(layers[0].key_length, Some(256));
+        assert_eq!(layers[5].kv_heads, 1);
+        assert_eq!(layers[5].key_length, Some(512));
+        if let Some(output) = std::env::var_os("TIDESTUDIO_GEMMA_INSPECTION") {
+            std::fs::write(output, serde_json::to_vec(&inspection).unwrap()).unwrap();
+        }
     }
 
     #[test]

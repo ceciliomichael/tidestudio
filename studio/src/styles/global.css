@@ -2093,6 +2093,7 @@ h2 {
 .running-model-card {
   min-width: 0;
   min-height: 88px;
+  cursor: pointer;
   display: grid;
   gap: 8px;
   border: 1px solid var(--color-border);

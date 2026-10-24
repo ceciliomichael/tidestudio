@@ -1,4 +1,4 @@
-use super::{CapabilityHints, ModelInfo, inspect_gguf};
+use super::{CapabilityHints, ModelInfo, inspect_gguf, quantization_from_filename};
 use crate::core::paths;
 use std::{
     collections::HashSet,
@@ -159,7 +159,10 @@ fn scan_directory(
             pooling_type: inspection
                 .as_ref()
                 .and_then(|value| value.pooling_type.clone()),
-            quantization: infer_quantization(&filename),
+            quantization: inspection
+                .as_ref()
+                .and_then(|value| value.quantization.clone())
+                .or_else(|| quantization_from_filename(&filename)),
             chat_template: inspection
                 .as_ref()
                 .and_then(|value| value.chat_template.clone()),
@@ -191,19 +194,4 @@ fn scan_directory(
     }
 
     Ok(())
-}
-
-fn infer_quantization(filename: &str) -> Option<String> {
-    let upper = filename.to_uppercase();
-    const QUANTS: &[&str] = &[
-        "PTQ1_0", "PQ2_0", "Q1_0", "Q2_0", "IQ1_S", "IQ1_M", "IQ2_XXS", "IQ2_XS", "IQ2_S", "IQ2_M",
-        "IQ3_XXS", "IQ3_XS", "IQ3_S", "IQ3_M", "IQ4_XS", "IQ4_NL", "Q2_K", "Q3_K_S", "Q3_K_M",
-        "Q3_K_L", "Q4_0", "Q4_1", "Q4_K_S", "Q4_K_M", "Q5_0", "Q5_1", "Q5_K_S", "Q5_K_M", "Q6_K",
-        "Q8_0", "F16", "BF16", "F32",
-    ];
-
-    QUANTS
-        .iter()
-        .find(|quant| upper.contains(**quant))
-        .map(|value| (*value).to_string())
 }

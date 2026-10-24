@@ -18,7 +18,13 @@ export type ModelMemoryProfile = {
   hasOutputTensor: boolean;
   tokenEmbeddingBytes?: number;
   activeLayerCount?: number;
-  cacheLayers?: { kvHeads: number; recurrentBytes: number }[] | null;
+  cacheLayers?: {
+    kvHeads: number;
+    recurrentBytes: number;
+    keyLength?: number | null;
+    valueLength?: number | null;
+    slidingWindow?: number | null;
+  }[] | null;
 };
 
 export type ModelInfo = {

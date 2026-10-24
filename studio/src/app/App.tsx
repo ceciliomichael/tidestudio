@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadActivityPage } from "../features/downloads/DownloadActivityPage";
+import { markDownloadedFile } from "../features/downloads/downloadAvailability";
 import { DownloadInspector } from "../features/downloads/DownloadInspector";
 import { DownloadsBrowser } from "../features/downloads/DownloadsBrowser";
 import type {
@@ -14,12 +15,7 @@ import type {
 } from "../features/downloads/types";
 import { ModelLibrary } from "../features/models/ModelLibrary";
 import { ModelInspector } from "../features/models/ModelInspector";
-import {
-  modelFolderPath,
-  modelIsInFolder,
-  sameModelPath,
-  type CatalogModel,
-} from "../features/models/types";
+import { sameModelPath, type CatalogModel } from "../features/models/types";
 import { ServerDashboard } from "../features/server/ServerDashboard";
 import {
   createDefaultModelConfig,
@@ -275,6 +271,7 @@ export function App({ initialPanelPreferences }: AppProps) {
   >({});
   const modelSettingsSaveRef = useRef<Record<string, Promise<void>>>({});
   const modelCatalogRefreshIdRef = useRef(0);
+  const repositoryRequestIdRef = useRef(0);
   const modelSearchPrimedRef = useRef(false);
   const [lastDownloadedModel, setLastDownloadedModel] =
     useState<DownloadedModel | null>(null);
@@ -753,6 +750,8 @@ export function App({ initialPanelPreferences }: AppProps) {
     try {
       const next = await setModelsDirectory(path);
       setModelsDirectoryInfo(next);
+      handleCloseHuggingFaceDetails();
+      setLastDownloadedModel(null);
       setCatalogSelectedId("");
       setCatalogConfigs({});
       await refreshLocalModels();
@@ -769,6 +768,8 @@ export function App({ initialPanelPreferences }: AppProps) {
     try {
       const next = await resetModelsDirectory();
       setModelsDirectoryInfo(next);
+      handleCloseHuggingFaceDetails();
+      setLastDownloadedModel(null);
       setCatalogSelectedId("");
       setCatalogConfigs({});
       await refreshLocalModels();
@@ -856,6 +857,7 @@ export function App({ initialPanelPreferences }: AppProps) {
   }
 
   async function handleDeleteCatalogModel(model: CatalogModel) {
+    const repositoryRequestId = repositoryRequestIdRef.current;
     const pendingSave = modelSettingsSaveRef.current[model.path];
     if (pendingSave) {
       await pendingSave.catch(() => undefined);
@@ -863,28 +865,39 @@ export function App({ initialPanelPreferences }: AppProps) {
 
     try {
       const matchingServers = servers.filter(
-        (server) => server.running && server.modelPath === model.path,
+        (server) => server.running && sameModelPath(server.modelPath, model.path),
       );
       for (const server of matchingServers) {
         await stopServer(server.port);
       }
 
       await deleteModel(model.path);
-      const directory = modelFolderPath(model.path);
-      const rootFile =
-        modelsDirectory !== null && sameModelPath(directory, modelsDirectory.path);
-      setCatalogConfigs((current) => {
-        return Object.fromEntries(
-          Object.entries(current).filter(([path]) =>
-            rootFile ? !sameModelPath(path, model.path) : !modelIsInFolder(path, directory),
-          ),
-        );
-      });
-      if (matchingServers.length > 0) {
-        await refreshServers();
+      const openRepo = repositoryRequestId === repositoryRequestIdRef.current ? huggingFaceRepo : null;
+      if (repositoryRequestId === repositoryRequestIdRef.current) {
+        setHuggingFaceRepo(null);
+        repositoryRequestIdRef.current += 1;
       }
-      await refreshLocalModels();
+      const refreshRequestId = repositoryRequestIdRef.current;
+      setLastDownloadedModel(null);
+      const wasRemoved = (path: string) => sameModelPath(path, model.path);
+      // Discard scans started before the native deletion completed.
+      modelCatalogRefreshIdRef.current += 1;
+      setLocalModels((current) => current.filter((candidate) => !wasRemoved(candidate.path)));
+      setCatalogConfigs((current) => Object.fromEntries(
+        Object.entries(current).filter(([path]) => !wasRemoved(path)),
+      ));
+      setCatalogSelectedId((current) => {
+        const selected = localModels.find((candidate) => candidate.id === current);
+        return selected && wasRemoved(selected.path) ? "" : current;
+      });
       setError(null);
+      if (matchingServers.length > 0) {
+        void refreshServers();
+      }
+      void refreshLocalModels();
+      if (openRepo && refreshRequestId === repositoryRequestIdRef.current) {
+        void refreshRepositoryDetails(openRepo);
+      }
     } catch (cause) {
       setError(String(cause));
       throw cause;
@@ -937,11 +950,7 @@ export function App({ initialPanelPreferences }: AppProps) {
       ...modelConfig,
       runtimeId: "auto",
       speculativeMode:
-        model.category !== "LLM"
-          ? "none"
-          : modelConfig.speculativeMode === "mtp" && !model.supportsMtp
-            ? "none"
-            : modelConfig.speculativeMode,
+        model.category === "LLM" ? modelConfig.speculativeMode : "none",
       chatTemplate:
         model.category !== "LLM" ||
         !modelConfig.chatTemplate.trim() ||
@@ -1014,8 +1023,7 @@ export function App({ initialPanelPreferences }: AppProps) {
         (model) => model.repoId === selectedHuggingFaceRepoId,
       );
       if (!current) {
-        setSelectedHuggingFaceRepoId(null);
-        setHuggingFaceRepo(null);
+        handleCloseHuggingFaceDetails();
       }
     } catch (cause) {
       setError(String(cause));
@@ -1033,8 +1041,7 @@ export function App({ initialPanelPreferences }: AppProps) {
     }
 
     setModelSearchSource(source);
-    setSelectedHuggingFaceRepoId(null);
-    setHuggingFaceRepo(null);
+    handleCloseHuggingFaceDetails();
     setLastDownloadedModel(null);
     setHuggingFaceModels([]);
 
@@ -1055,28 +1062,37 @@ export function App({ initialPanelPreferences }: AppProps) {
     await handleModelSearch(query, source);
   }
 
-  async function handleSelectHuggingFaceModel(
-    model: HuggingFaceModelSummary,
-  ) {
-    setSelectedHuggingFaceRepoId(model.repoId);
+  async function refreshRepositoryDetails(model: HuggingFaceModelSummary) {
+    const requestId = ++repositoryRequestIdRef.current;
     setHuggingFaceRepoLoading(true);
-
     try {
-      setHuggingFaceRepo(
-        model.source === "modelscope"
-          ? await modelScopeModelFiles(model.repoId)
-          : await huggingFaceModelFiles(model.repoId),
-      );
-      setError(null);
+      const repo = model.source === "modelscope"
+        ? await modelScopeModelFiles(model.repoId)
+        : await huggingFaceModelFiles(model.repoId);
+      if (requestId === repositoryRequestIdRef.current) {
+        setHuggingFaceRepo(repo);
+      }
     } catch (cause) {
-      setHuggingFaceRepo(null);
-      setError(String(cause));
+      if (requestId === repositoryRequestIdRef.current) {
+        setHuggingFaceRepo(null);
+        setError(String(cause));
+      }
     } finally {
-      setHuggingFaceRepoLoading(false);
+      if (requestId === repositoryRequestIdRef.current) {
+        setHuggingFaceRepoLoading(false);
+      }
     }
   }
 
+  async function handleSelectHuggingFaceModel(model: HuggingFaceModelSummary) {
+    setSelectedHuggingFaceRepoId(model.repoId);
+    setHuggingFaceRepo(null);
+    setError(null);
+    await refreshRepositoryDetails(model);
+  }
+
   function handleCloseHuggingFaceDetails() {
+    repositoryRequestIdRef.current += 1;
     setSelectedHuggingFaceRepoId(null);
     setHuggingFaceRepo(null);
     setHuggingFaceRepoLoading(false);
@@ -1145,6 +1161,7 @@ export function App({ initialPanelPreferences }: AppProps) {
         return;
       }
       setLastDownloadedModel(downloaded);
+      setHuggingFaceRepo((current) => markDownloadedFile(current, downloaded));
       setDownloadActivities((current) =>
         current.map((activity) =>
           activity.downloadId === downloadId
@@ -1319,7 +1336,6 @@ export function App({ initialPanelPreferences }: AppProps) {
             ) : activePage === "models" ? (
               <ModelLibrary
                 models={localModels}
-                modelsRoot={modelsDirectory?.path ?? null}
                 selectedId={catalogSelectedId}
                 onSelect={setCatalogSelectedId}
                 onDelete={handleDeleteCatalogModel}

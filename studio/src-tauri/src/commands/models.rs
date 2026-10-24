@@ -96,17 +96,20 @@ pub async fn save_model_settings(model_path: String, settings: Value) -> Result<
 }
 
 #[tauri::command]
-pub fn delete_model(app: tauri::AppHandle, model_path: String) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let mut servers = state.servers.lock().map_err(|_| "server lock poisoned")?;
-    let running_paths = servers
-        .list()?
-        .into_iter()
-        .filter(|server| server.running)
-        .map(|server| server.model_path)
-        .collect::<Vec<_>>();
+pub async fn delete_model(app: tauri::AppHandle, model_path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let mut servers = state.servers.lock().map_err(|_| "server lock poisoned")?;
+        let running_paths = servers
+            .list()?
+            .into_iter()
+            .filter(|server| server.running)
+            .map(|server| server.model_path)
+            .collect::<Vec<_>>();
 
-    // Keep the registry locked until removal completes so a worker cannot start
-    // from this directory between the running-model check and the deletion.
-    delete_managed_model(&model_path, &running_paths)
+        // Serialize validation and recycling with worker startup.
+        delete_managed_model(&model_path, &running_paths)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }

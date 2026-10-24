@@ -48,6 +48,14 @@ function makeModel(overrides: Partial<CatalogModel> = {}): CatalogModel {
 }
 
 describe("model memory estimates", () => {
+  it("includes an external MTP companion's weights", () => {
+    const model = makeModel();
+    const config = { ...createDefaultModelConfig(), gpuLayers: 0, draftGpuLayers: 0, speculativeMode: "mtp" as const, draftModelPath: "assistant.gguf" };
+    const estimate = estimateModelMemory(model, config, makeModel({ category: "Drafter" }));
+    expect(estimate.cpuWeightsBytes).toBe(1080);
+    expect(estimateModelMemory(model, { ...config, draftModelPath: "" }).cpuWeightsBytes).toBe(540);
+  });
+
   it("keeps all weights and KV on CPU with no GPU layers", () => {
     const estimate = estimateModelMemory(makeModel(), {
       ...createDefaultModelConfig(),
@@ -219,6 +227,63 @@ describe("model memory estimates", () => {
     expect(estimate.gpuKvBytes).toBe(512 * 2 * 256 * 2 * 2 + state);
     expect(estimate.cpuKvBytes).toBe(5 * 512 * 2 * 256 * 2 * 2 + 17 * state);
     expect(estimate.modelAndKvBytes).toBe(5000 + 6 * 512 * 2 * 256 * 2 * 2 + 18 * state);
+  });
+
+  function gemmaModel(): CatalogModel {
+    return makeModel({
+      architecture: "gemma4", gpuLayerCount: 4, sizeBytes: 610,
+      attentionHeadCountKv: null, attentionKeyLength: 512, attentionValueLength: 512,
+      memoryProfile: {
+        layerBytes: [100, 100, 100, 100], sharedBytes: 150, outputBytes: 60,
+        storedBytes: 610, hasOutputTensor: true,
+        cacheLayers: [
+          { kvHeads: 8, recurrentBytes: 0, keyLength: 256, valueLength: 256, slidingWindow: 1024 },
+          { kvHeads: 1, recurrentBytes: 0, keyLength: 512, valueLength: 512 },
+          { kvHeads: 0, recurrentBytes: 0, keyLength: 256, valueLength: 256, slidingWindow: 1024 },
+          { kvHeads: 0, recurrentBytes: 0, keyLength: 512, valueLength: 512 },
+        ],
+      },
+    });
+  }
+
+  it("estimates Gemma sliding/full caches and counts shared KV once", () => {
+    const config = { ...createDefaultModelConfig(), contextSize: 4096, gpuLayers: 0, parallelSlots: 1 };
+    const estimate = estimateModelMemory(gemmaModel(), config);
+    const sliding = 1536 * 8 * 256 * 2 * 2;
+    const full = 4096 * 1 * 512 * 2 * 2;
+    expect(estimate.cpuKvBytes).toBe(sliding + full);
+    expect(estimate.modelAndKvBytes).toBe(610 + sliding + full);
+    expect(estimateModelMemory(gemmaModel(), { ...config, contextSize: 8192 }).cpuKvBytes).toBe(sliding + full * 2);
+    expect(estimateModelMemory(gemmaModel(), { ...config, microBatchSize: 1024 }).cpuKvBytes).toBe(2048 * 8 * 256 * 2 * 2 + full);
+  });
+
+  it("handles Gemma automatic unified slots, full SWA, and CPU KV offload", () => {
+    const config = { ...createDefaultModelConfig(), contextSize: 8192, gpuLayers: 99 };
+    const auto = estimateModelMemory(gemmaModel(), config);
+    expect(auto.gpuKvBytes).toBe(4608 * 8 * 256 * 2 * 2 + 8192 * 512 * 2 * 2);
+    expect(estimateModelMemory(gemmaModel(), { ...config, kvCacheOffload: false }).cpuKvBytes).toBe(auto.gpuKvBytes);
+    const full = estimateModelMemory(gemmaModel(), { ...config, extraArgs: ["--swa-full"] });
+    expect(full.gpuKvBytes).toBe(8192 * (8 * 256 + 512) * 2 * 2);
+    const quantized = estimateModelMemory(gemmaModel(), { ...config, parallelSlots: 1, extraArgs: ["-ctk", "q8_0", "-ctv", "q8_0"] });
+    expect(quantized.gpuKvBytes).toBe((1536 * 8 * 256 + 8192 * 512) / 32 * 34 * 2);
+  });
+
+  it("uses explicit slot and microbatch overrides in Gemma SWA allocation", () => {
+    const base = { ...createDefaultModelConfig(), contextSize: 4096, gpuLayers: 0 };
+    const expected = 1536 * 8 * 256 * 4 + 4096 * 512 * 4;
+    expect(estimateModelMemory(gemmaModel(), { ...base, extraArgs: ["-np", "1"] }).cpuKvBytes).toBe(expected);
+    expect(estimateModelMemory(gemmaModel(), { ...base, extraArgs: ["-np", "1", "-ub", "1024", "-b", "256"] }).cpuKvBytes)
+      .toBe(1280 * 8 * 256 * 4 + 4096 * 512 * 4);
+  });
+
+  it("includes MTP companion weights with a Gemma target", () => {
+    const config = { ...createDefaultModelConfig(), contextSize: 4096, gpuLayers: 0,
+      speculativeMode: "mtp" as const, draftModelPath: "assistant.gguf", draftGpuLayers: 0 };
+    const without = estimateModelMemory(gemmaModel(), { ...config, speculativeMode: "none" });
+    const withDraft = estimateModelMemory(gemmaModel(), config, makeModel({ category: "Drafter" }));
+    expect(withDraft.cpuWeightsBytes).toBe(610 + 540);
+    expect(withDraft.modelAndKvBytes).toBe((without.modelAndKvBytes ?? 0) + 540);
+    expect(estimateModelMemory(gemmaModel(), config).modelAndKvBytes).toBeNull();
   });
 
   it("estimates LFM2 attention layers and recurrent convolution buffers", () => {

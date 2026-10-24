@@ -35,6 +35,7 @@ pub fn model_id(path: &str) -> Result<String, String> {
 pub fn installed_ids() -> Result<Vec<String>, String> {
     let ids = discover_models()?
         .iter()
+        .filter(|model| model.category != "Drafter")
         .map(|model| model_id(&model.path))
         .collect::<Result<Vec<_>, _>>()?;
 
@@ -70,6 +71,12 @@ pub fn config_for_id(id: &str) -> Result<ServerConfig, String> {
 }
 
 fn build_config(model: &ModelInfo) -> Result<ServerConfig, String> {
+    if model.category == "Drafter" {
+        return Err(
+            "Drafter models must be selected from a target model's speculative decoding settings"
+                .to_string(),
+        );
+    }
     let llm = model.category == "LLM";
     let mut value = json!({
         "modelPath": model.path,
@@ -168,9 +175,6 @@ fn build_config(model: &ModelInfo) -> Result<ServerConfig, String> {
         value["speculativeMode"] = json!("none");
         value["systemPrompt"] = json!("");
         value["chatTemplate"] = json!("");
-    }
-    if !model.supports_mtp && value["speculativeMode"] == "mtp" {
-        value["speculativeMode"] = json!("none");
     }
 
     serde_json::from_value(value).map_err(|e| format!("invalid model launch settings: {e}"))

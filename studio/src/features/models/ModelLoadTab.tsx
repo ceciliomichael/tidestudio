@@ -20,7 +20,7 @@ import type {
   SpeculativeMode,
 } from "../../lib/config";
 import { gpuLayerMaximum, normalizedGpuLayers } from "./modelMemory";
-import { compatibleDraftModels, type CatalogModel } from "./types";
+import { compatibleDraftModels, mtpCompanionModels, type CatalogModel } from "./types";
 
 type Props = {
   model: CatalogModel;
@@ -62,26 +62,27 @@ export function ModelLoadTab({
   const isEmbedding = model.category === "Embedding" && !isReranker;
   const speculativeOptions: DropdownOption<SpeculativeMode>[] = [
     { label: "Disabled", value: "none" },
-    ...(model.supportsMtp
-      ? [{ label: "MTP", value: "mtp" as const }]
-      : []),
+    { label: "MTP", value: "mtp" },
     { label: "Draft model", value: "draft" },
   ];
-  const speculativeMode =
-    config.speculativeMode === "mtp" && !model.supportsMtp
-      ? "none"
-      : config.speculativeMode;
   const gpuMax = gpuLayerMaximum(model);
   const displayedGpuLayers = normalizedGpuLayers(model, config.gpuLayers);
-  const compatibleDrafts = compatibleDraftModels(model, availableModels);
-  const selectedDraftIsCompatible = compatibleDrafts.some(
+  const speculativeMode = config.speculativeMode;
+  const showModelSelector = speculativeMode !== "none";
+  const draftCandidates = speculativeMode === "mtp"
+    ? mtpCompanionModels(model, availableModels)
+    : compatibleDraftModels(model, availableModels);
+  const selectedDraftIsAvailable = draftCandidates.some(
     (candidate) => candidate.path === config.draftModelPath,
   );
   const draftModelOptions: DropdownOption<string>[] = [
-    ...(!selectedDraftIsCompatible
-      ? [{ label: "Select compatible model", value: "" }]
+    ...(speculativeMode === "mtp"
+      ? [{ label: "Use model's built-in MTP", value: "" }]
+      : [{ label: "Select compatible model", value: "" }]),
+    ...(!selectedDraftIsAvailable && config.draftModelPath
+      ? [{ label: "Selected model is unavailable", value: config.draftModelPath }]
       : []),
-    ...compatibleDrafts.map((candidate) => ({
+    ...draftCandidates.map((candidate) => ({
       label: candidate.name,
       value: candidate.path,
       badge: candidate.category === "Drafter" ? "Drafter" : candidate.quantization,
@@ -91,9 +92,7 @@ export function ModelLoadTab({
   function changeSpeculativeMode(nextMode: SpeculativeMode) {
     update({
       speculativeMode: nextMode,
-      ...(nextMode === "draft" && !selectedDraftIsCompatible
-        ? { draftModelPath: compatibleDrafts[0]?.path ?? "" }
-        : {}),
+      draftModelPath: "",
     });
   }
 
@@ -235,13 +234,13 @@ export function ModelLoadTab({
               />
             </div>
 
-            {speculativeMode === "draft" ? (
-              compatibleDrafts.length ? (
+            {showModelSelector ? (
+              speculativeMode === "mtp" || draftCandidates.length ? (
                 <div className="inspector-control-row model-load__draft-model">
-                  <span>Draft Model</span>
+                  <span>{speculativeMode === "mtp" ? "MTP Model" : "Draft Model"}</span>
                   <Dropdown
-                    ariaLabel="Compatible draft model"
-                    value={selectedDraftIsCompatible ? config.draftModelPath : ""}
+                    ariaLabel={speculativeMode === "mtp" ? "MTP model" : "Compatible draft model"}
+                    value={config.draftModelPath}
                     options={draftModelOptions}
                     onChange={(draftModelPath) => update({ draftModelPath })}
                   />
@@ -253,6 +252,11 @@ export function ModelLoadTab({
               )
             ) : null}
 
+            {speculativeMode === "mtp" ? (
+              <p className="inspector-control-hint">
+                llama.cpp validates MTP support and the selected companion when loading.
+              </p>
+            ) : null}
             {speculativeMode !== "none" ? (
               <>
                 <InputField
@@ -307,7 +311,7 @@ export function ModelLoadTab({
               </>
             ) : null}
 
-            {speculativeMode === "draft" ? (
+            {speculativeMode === "draft" || (speculativeMode === "mtp" && config.draftModelPath) ? (
               <>
                 <InputField
                   label="Draft GPU Layers"
@@ -324,7 +328,9 @@ export function ModelLoadTab({
                   }
                 />
                 <p className="inspector-control-hint">
-                  Only installed models with an exact tokenizer metadata fingerprint match are selectable.
+                  {speculativeMode === "draft"
+                    ? "Only installed models with an exact tokenizer metadata fingerprint match are selectable."
+                    : "GPU layers apply to the selected MTP companion."}
                 </p>
               </>
             ) : null}
