@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  expandArchive,
   selectLatestCompatibleRelease,
   versionMatches,
 } from "./prepare-llama-runtime.mjs";
@@ -89,4 +94,25 @@ test("recognizes only the exact reported llama-server build", () => {
   assert.equal(versionMatches(output, "11669"), true);
   assert.equal(versionMatches(output, "1166"), false);
   assert.equal(versionMatches(output, "116690"), false);
+});
+
+test("extracts ZIPs into a shared staging folder with spaces without PowerShell", { skip: process.platform !== "win32" }, () => {
+  const root = mkdtempSync(join(tmpdir(), "tidestudio archive "));
+  try {
+    const source = join(root, "source");
+    const destination = join(root, "staging");
+    mkdirSync(source);
+    mkdirSync(destination);
+    const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+    for (const [index, contents] of [[1, "first"], [2, "second"]]) {
+      const archive = join(root, "archive " + index + ".zip");
+      writeFileSync(join(source, "test.dll"), contents);
+      const created = spawnSync(tar, ["-a", "-cf", archive, "-C", source, "test.dll"]);
+      assert.equal(created.status, 0, created.stderr?.toString());
+      expandArchive(archive, destination);
+      assert.equal(readFileSync(join(destination, "test.dll"), "utf8"), contents);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

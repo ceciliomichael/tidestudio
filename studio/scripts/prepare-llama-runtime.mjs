@@ -174,22 +174,17 @@ async function download(url, destination) {
   await pipeline(Readable.fromWeb(response.body), createWriteStream(destination));
 }
 
-function psQuote(value) {
-  return `'${value.replaceAll("'", "''")}'`;
-}
+export function expandArchive(archive, destination) {
+  // Windows ships libarchive-based tar with native ZIP support. Avoid loading
+  // a PowerShell archive module that may require a different .NET version.
+  const executable = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+  const result = spawnSync(executable, ["-xf", archive, "-C", destination], {
+    stdio: "inherit",
+    windowsHide: true,
+  });
 
-function expandArchive(archive, destination) {
-  const command =
-    `Expand-Archive -LiteralPath ${psQuote(archive)} ` +
-    `-DestinationPath ${psQuote(destination)} -Force`;
-  const result = spawnSync(
-    "powershell.exe",
-    ["-NoProfile", "-NonInteractive", "-Command", command],
-    { stdio: "inherit", windowsHide: true },
-  );
-
-  if (result.status !== 0) {
-    throw new Error(`Failed to extract ${archive}`);
+  if (result.error || result.status !== 0) {
+    throw new Error(`Failed to extract ${archive}`, { cause: result.error });
   }
 }
 
