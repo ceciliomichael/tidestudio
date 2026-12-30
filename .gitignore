@@ -1,2 +1,4 @@
 /models/
 /studio/runtime/llama.cpp/
+/studio/runtime/.llama.cpp-backup-*/
+/studio/runtime/.llama.cpp-stage-*/

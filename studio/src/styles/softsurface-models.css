@@ -2,7 +2,7 @@
    and the action cells stay reachable beside the inspector at any width. */
 .studio-models-table-wrap { flex: 1; min-height: 0; border-radius: 0; }
 .studio-models-table-wrap:not([hidden]) .studio-models-table {
-  min-width: 750px;
+  min-width: 782px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -17,20 +17,37 @@
   top: 0;
   z-index: 2;
   text-transform: none;
+  font-size: 12px;
+  height: 30px;
   background: var(--color-surface);
 }
 .studio-models-table th:nth-child(1) { width: 26%; }
 .studio-models-table th:nth-child(2) { width: 14%; }
-.studio-models-table th:nth-child(6) { width: 108px; }
+.studio-models-table th:nth-child(6) { width: 140px; }
 .studio-models-table :is(th, td):last-child {
   position: sticky;
   inset-inline-end: 0;
   width: 60px;
   padding-inline: 3px;
   text-align: center;
-  border-inline-start: 1px solid var(--ss-line);
 }
 .studio-models-table th:last-child { z-index: 3; }
+.studio-models-table[data-density="compact"] tbody td { padding-block: 6px; }
+.studio-model-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.studio-model-actions__trigger {
+  --ss-control-height-sm: 22px;
+  --ss-icon-size-sm: 14px;
+  --ss-icon-button-radius: 5px;
+  --button-background: var(--ss-panel-2);
+}
+.studio-model-actions__trigger[aria-expanded="true"] {
+  --button-background: var(--ss-hover);
+  color: var(--ss-text);
+}
 .studio-models-table tbody tr { cursor: pointer; }
 .studio-models-table tbody tr td { background: var(--color-surface); }
 .studio-models-table tbody tr:hover td { background: var(--color-surface-muted); }
@@ -55,28 +72,20 @@
   border: 0;
 }
 .studio-model-inspector .model-inspector__title { margin: 0; }
-.studio-model-inspector__tabs {
-  --ss-tab-group-gap: 3px;
-  --ss-tab-group-padding: 3px;
-  --ss-tab-radius: 8px;
-  --ss-group-radius: 12px;
-  min-height: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-.studio-model-inspector__tabs > [role="tablist"] {
+.studio-model-inspector__segments {
   margin: 0 12px 10px;
   flex: none;
   width: auto;
-  flex-wrap: nowrap;
 }
-.studio-model-inspector__tabs [role="tab"] { min-width: 0; padding-inline: 4px; }
-.studio-model-inspector__tabs > [role="tabpanel"] {
+.studio-model-inspector__segments > button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 4px;
+}
+.studio-model-inspector__panel {
   min-height: 0;
   flex: 1;
   overflow: auto;
-  padding: 0;
 }
 .studio-models-gpu-slider label { gap: 0; }
 /* Label/value are already shown by the paired precision field. The range

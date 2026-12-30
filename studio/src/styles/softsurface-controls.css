@@ -57,8 +57,7 @@ span:has(> .studio-switch) > label:empty {
 .studio-navigation [data-sidebar-item][data-active="true"],
 .studio-settings-sidebar [data-sidebar-item][data-active="true"],
 .ui-segmented-field > button[aria-pressed="true"],
-.studio-select-dropdown [role="option"][aria-selected="true"],
-.studio-model-inspector__tabs [role="tab"][data-selected="true"] {
+.studio-select-dropdown [role="option"][aria-selected="true"] {
   color: var(--color-brand-soft-foreground);
 }
 .ui-segmented-field {

@@ -36,8 +36,9 @@ describe("Models renderer", () => {
     const html = renderToStaticMarkup(
       createElement(ModelInspector, { selectedModel: model, config, availableModels: [model], onChange: noop }),
     );
-    expect(html).toContain('role="tablist"');
-    expect(html.match(/role="tab"/g)).toHaveLength(3);
+    expect(html).toContain('role="group" aria-label="Model inspector"');
+    expect(html.match(/aria-pressed=/g)).toHaveLength(3);
+    expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
     expect(html).toContain("<dt>File</dt>");
     expect(html).toContain("Q4.gguf");
     expect(html).not.toContain('type="range"');

@@ -1,7 +1,7 @@
 import { Activity, Bot, Download, Info } from "lucide-react";
 import { useState } from "react";
 import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
-import { Tabs } from "../../components/ui/components/tabs/Tabs";
+import { SegmentedField } from "../../components/ui/SegmentedField";
 import type { ModelConfig } from "../../lib/config";
 import { ModelInfoTab } from "./ModelInfoTab";
 import { ModelInferenceTab } from "./ModelInferenceTab";
@@ -37,7 +37,7 @@ export function ModelInspector({ selectedModel, config, ...props }: Props) {
 function SelectedModelInspector({
   model, config, runtimeLoaded = false, availableModels, onChange,
 }: Omit<Props, "selectedModel" | "config"> & { model: CatalogModel; config: ModelConfig }) {
-  const [tab, setTab] = useState("info");
+  const [tab, setTab] = useState<"info" | "load" | "inference">("info");
   const shared = { model, config, runtimeLoaded, onChange };
 
   return (
@@ -48,21 +48,22 @@ function SelectedModelInspector({
           <strong title={model.name}>{model.name}</strong>
         </div>
       </header>
-      <Tabs
-        className="studio-model-inspector__tabs"
-        label="Model inspector"
-        variant="ghost"
-        indicator="none"
-        fullWidth
-        size="sm"
+      <SegmentedField
+        className="studio-model-inspector__segments"
+        ariaLabel="Model inspector"
         value={tab}
-        onValueChange={setTab}
-        items={[
-          { value: "info", label: "Info", icon: <Info size={15} />, content: tab === "info" && <ModelInfoTab model={model} /> },
-          { value: "load", label: "Load", icon: <Download size={15} />, content: tab === "load" && <ModelLoadTab {...shared} availableModels={availableModels} /> },
-          { value: "inference", label: "Inference", icon: <Activity size={15} />, content: tab === "inference" && <ModelInferenceTab {...shared} /> },
+        onChange={setTab}
+        options={[
+          { value: "info", label: "Info", icon: Info },
+          { value: "load", label: "Load", icon: Download },
+          { value: "inference", label: "Inference", icon: Activity },
         ]}
       />
+      <div className="studio-model-inspector__panel" key={tab} role="region" aria-label={tab === "info" ? "Info" : tab === "load" ? "Load" : "Inference"}>
+        {tab === "info" && <ModelInfoTab model={model} />}
+        {tab === "load" && <ModelLoadTab {...shared} availableModels={availableModels} />}
+        {tab === "inference" && <ModelInferenceTab {...shared} />}
+      </div>
     </section>
   );
 }

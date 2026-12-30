@@ -83,9 +83,10 @@ function ModelActionsMenu({
     <DropdownMenu
       label={`Actions for ${modelDisplayName(model.path)}`}
       align="end"
+      className="studio-model-actions"
       iconOnly
       triggerContent={<MoreHorizontal {...iconProps} />}
-      triggerProps={{ size: "sm", variant: "ghost" }}
+      triggerProps={{ size: "sm", variant: "ghost", className: "studio-model-actions__trigger" }}
       items={items}
     />
   );
