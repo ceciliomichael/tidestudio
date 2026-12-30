@@ -6,7 +6,7 @@ The GGUF scanner records compact per-layer weight footprints and, for Qwen3.5/LF
 
 ## Renderer and native appearance
 
-`studio/src/styles/global.css` owns TideStudio's semantic light/dark palette and feature-level styling. React shared controls in `studio/src/components/ui/` use those CSS roles; the `--button-primary-*` names are compatibility aliases to the same `--color-action*` tokens, not a separate palette. Neutral panels and green selection/action fills have different semantic purposes; green accent borders are transparent in dark appearance except for the one visible runtime split divider.
+`studio/src/styles/global.css` owns TideStudio's semantic light/dark palette and feature-level styling. The source-owned SoftSurfaceUI registry is installed in `studio/src/components/ui/components/`, with its styles and utilities and a tracked `studio/softsurface.json` manifest. `studio/src/styles/softsurface-theme.css` bridges the app palette to SoftSurface tokens. Shared top-level UI adapters preserve existing product-facing props; feature-local styles compose layout rather than reimplement controls. Model cards use the canonical Markdown renderer, loaded on demand, with a narrow sanitized HTML compatibility path for repository content. The Models catalog uses a single shared table with sticky headers and an actions column. Overlay scrollbars mount once for the React renderer. the `--button-primary-*` names are compatibility aliases to the same `--color-action*` tokens, not a separate palette. Neutral panels and green selection/action fills have different semantic purposes; green accent borders are transparent in dark appearance except for the one visible runtime split divider.
 
 `studio/src/lib/appearance.ts` remains the owner of the persisted Light/Dark/System setting in SQLite via `app.appearance.v1`. It resolves OS changes, sets `document.documentElement.dataset.theme`, synchronizes HTML theme metadata and native Tauri window theme/sidebar caption, and emits the resolved mode over `tidestudio:appearance`. The separate tray WebView reads the existing preference and listens for the same event, using its own `studio/src/tray/menu.css` palette. The Windows DWM caption text color is mirrored in `studio/src-tauri/src/commands/window.rs`; no second appearance preference store is introduced.
 
@@ -33,7 +33,7 @@ The application is split into three primary boundaries:
    - Handles public API authentication, CORS, model listing, and streaming proxying.
 4. **Frontend** in `studio/src/`
    - React + TypeScript features for navigation, model selection, server settings, status, and logs.
-   - Shared presentation primitives in `components/ui/` provide reusable buttons, fields, switches, status treatments, and section headers.
+   - SoftSurfaceUI primitives provide shared buttons, fields, navigation, tabs, menus, dialogs, tables, progress and Markdown; product-owned components compose those primitives.
    - Server and Models are separate application destinations. Server owns runtime lifecycle and logs; Models owns model selection and per-model launch configuration.
 
 Runtime binaries are separate from backend abstractions. llama.cpp binaries live at `studio/runtime/llama.cpp/`, while `LlamaCppBackend` defines how TideStudio controls them.

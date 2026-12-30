@@ -1,4 +1,5 @@
 import type { LucideIcon } from "lucide-react";
+import { ToggleGroup } from "./components/toggle-group/ToggleGroup";
 
 export type SegmentedFieldOption<T extends string> = {
   label: string;
@@ -15,45 +16,21 @@ type Props<T extends string> = {
   value: T;
 };
 
-export function SegmentedField<T extends string>({
-  ariaLabel,
-  className = "",
-  disabled = false,
-  onChange,
-  options,
-  value,
-}: Props<T>) {
+export function SegmentedField<T extends string>({ ariaLabel, className = "", disabled, onChange, options, value }: Props<T>) {
   return (
-    <div
+    <ToggleGroup
+      label={ariaLabel ?? "Choose option"}
       className={["ui-segmented-field", className].filter(Boolean).join(" ")}
-      role="group"
-      aria-label={ariaLabel}
-      data-disabled={disabled || undefined}
-    >
-      {options.map((option) => {
-        const active = option.value === value;
-        const Icon = option.icon;
-
-        return (
-          <button
-            className={
-              active
-                ? "ui-segmented-field__option is-active"
-                : "ui-segmented-field__option"
-            }
-            key={option.value}
-            type="button"
-            disabled={disabled}
-            aria-pressed={active}
-            onClick={() => onChange(option.value)}
-          >
-            {Icon ? (
-              <Icon size={14} strokeWidth={1.9} aria-hidden="true" />
-            ) : null}
-            <span>{option.label}</span>
-          </button>
-        );
-      })}
-    </div>
+      disabled={disabled}
+      type="single"
+      size="sm"
+      variant="ghost"
+      items={options.map(({ label, value, icon: Icon }) => ({ label, value, icon: Icon ? <Icon aria-hidden="true" /> : undefined }))}
+      value={value}
+      onValueChange={(next) => {
+        const option = options.find(item => item.value === next);
+        if (option) onChange(option.value);
+      }}
+    />
   );
 }

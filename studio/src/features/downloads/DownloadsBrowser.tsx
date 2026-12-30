@@ -10,6 +10,9 @@ import {
   useRef,
   useState,
 } from "react";
+import { Button, IconButton } from "../../components/ui/components/button/Button";
+import { Badge } from "../../components/ui/components/badge/Badge";
+import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
 import { InputField } from "../../components/ui/InputField";
 import { Dropdown } from "../../components/ui/Dropdown";
 import type {
@@ -137,14 +140,16 @@ export function DownloadsBrowser({
               onChange={(event) => setQuery(event.target.value)}
             />
             {query ? (
-              <button
+              <IconButton
                 className="model-search-field__clear"
+                variant="ghost"
+                size="sm"
                 type="button"
-                aria-label="Clear model search"
+                label="Clear model search"
                 onClick={() => setQuery("")}
               >
                 <X size={14} strokeWidth={1.9} aria-hidden="true" />
-              </button>
+              </IconButton>
             ) : null}
           </div>
 
@@ -199,15 +204,15 @@ export function DownloadsBrowser({
             ))}
           </div>
         ) : models.length === 0 && !searching ? (
-          <div className="downloads-empty">
-            No matching public GGUF repositories found.
-          </div>
+          <EmptyState size="compact" className="download-empty-state" title="No matching public GGUF repositories found." />
         ) : null}
 
         {!showSearchState ? models.map((model) => {
           const badges = modelBadges(model);
           return (
-            <button
+            <Button
+              variant="ghost"
+              aria-pressed={model.repoId === selectedRepoId}
               className={
                 model.repoId === selectedRepoId
                   ? "downloads-result is-selected"
@@ -227,22 +232,12 @@ export function DownloadsBrowser({
                   <span>{publisherName(model)}</span>
                 </div>
 
-                <div className="downloads-result__meta">
-                  <span className="downloads-result__format">GGUF</span>
-                  <span
-                    className={
-                      model.visionCapable
-                        ? "downloads-result__vision is-capable"
-                        : "downloads-result__vision"
-                    }
-                  >
+                <div className="download-model-badges">
+                  <Badge>GGUF</Badge>
+                  <Badge tone={model.visionCapable ? "warning" : "neutral"}>
                     {model.visionCapable ? "Vision" : "Text"}
-                  </span>
-                  {badges.map((badge) => (
-                    <span className="downloads-result__tag" key={badge}>
-                      {badge}
-                    </span>
-                  ))}
+                  </Badge>
+                  {badges.map((badge) => <Badge key={badge}>{badge}</Badge>)}
                 </div>
               </div>
 
@@ -263,7 +258,7 @@ export function DownloadsBrowser({
                 strokeWidth={1.8}
                 aria-hidden="true"
               />
-            </button>
+            </Button>
           );
         }) : null}
       </div>

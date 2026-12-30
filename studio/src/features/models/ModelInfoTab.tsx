@@ -26,14 +26,14 @@ export function ModelInfoTab({ model }: Props) {
   return (
     <div className="model-inspector-tab">
       <CollapsibleSection title="Model Information" icon={Info}>
-        <div className="model-info-grid">
+        <dl className="studio-model-facts">
           {rows.map(([label, value]) => (
-            <div className="model-info-row" key={label}>
-              <span>{label}</span>
-              <strong title={value}>{value}</strong>
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd title={value}>{value}</dd>
             </div>
           ))}
-        </div>
+        </dl>
       </CollapsibleSection>
     </div>
   );

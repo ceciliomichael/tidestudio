@@ -1,3 +1,4 @@
+import { Button } from "../../components/ui/Button";
 import { ChevronDown, TerminalSquare } from "lucide-react";
 import type { CSSProperties } from "react";
 import type { ServerStatus } from "../../lib/tauri";
@@ -36,7 +37,7 @@ export function ServerLogsPanel({
       }
       style={style}
     >
-      <button
+      <Button variant="ghost"
         className="server-logs-panel__header"
         type="button"
         aria-expanded={!collapsed}
@@ -59,7 +60,7 @@ export function ServerLogsPanel({
           strokeWidth={1.9}
           aria-hidden="true"
         />
-      </button>
+      </Button>
 
       {!collapsed ? (
         <pre className="server-logs-panel__output">{output}</pre>

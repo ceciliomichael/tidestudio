@@ -1,0 +1,21 @@
+/* Preserve the persisted grid widths; the canonical sidebar fills its track. */
+.studio-navigation[data-sidebar] {
+  min-width: 0;
+  min-height: 0;
+  justify-self: stretch;
+  --sidebar-animation: 0ms;
+}
+
+/* Invisible resize hit areas sit above the panel edges. */
+.workspace {
+  background: var(--color-sidebar);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.workspace > .panel-resizer {
+  width: 10px;
+  margin-inline-start: -5px;
+  background: transparent;
+  cursor: col-resize;
+  touch-action: none;
+}

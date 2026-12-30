@@ -1,0 +1,103 @@
+/* The catalog scrolls as a single native table: headers follow the data,
+   and the action cells stay reachable beside the inspector at any width. */
+.studio-models-table-wrap { flex: 1; min-height: 0; border-radius: 0; }
+.studio-models-table-wrap:not([hidden]) .studio-models-table {
+  min-width: 750px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.studio-models-table :is(th, td) {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  vertical-align: middle;
+}
+.studio-models-table th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  text-transform: none;
+  background: var(--color-surface);
+}
+.studio-models-table th:nth-child(1) { width: 26%; }
+.studio-models-table th:nth-child(2) { width: 14%; }
+.studio-models-table th:nth-child(6) { width: 108px; }
+.studio-models-table :is(th, td):last-child {
+  position: sticky;
+  inset-inline-end: 0;
+  width: 60px;
+  padding-inline: 3px;
+  text-align: center;
+  border-inline-start: 1px solid var(--ss-line);
+}
+.studio-models-table th:last-child { z-index: 3; }
+.studio-models-table tbody tr { cursor: pointer; }
+.studio-models-table tbody tr td { background: var(--color-surface); }
+.studio-models-table tbody tr:hover td { background: var(--color-surface-muted); }
+.studio-models-table tbody tr[data-selected="true"] td {
+  background: color-mix(in srgb, var(--color-brand-soft) 65%, var(--color-surface));
+}
+.studio-models-table td:last-child { z-index: 1; cursor: default; }
+.studio-models-table__name { width: 100%; min-width: 0; max-width: 100%; }
+.studio-models-table__name > span { overflow: hidden; text-overflow: ellipsis; }
+.studio-models-empty { height: 100%; min-height: 0; }
+.model-catalog > .studio-models-empty { flex: 1; }
+
+.studio-model-inspector {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.studio-model-inspector > .model-inspector__header {
+  position: static;
+  min-height: 0;
+  padding-bottom: 8px;
+  border: 0;
+}
+.studio-model-inspector .model-inspector__title { margin: 0; }
+.studio-model-inspector__tabs {
+  --ss-tab-group-gap: 3px;
+  --ss-tab-group-padding: 3px;
+  --ss-tab-radius: 8px;
+  --ss-group-radius: 12px;
+  min-height: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.studio-model-inspector__tabs > [role="tablist"] {
+  margin: 0 12px 10px;
+  flex: none;
+  width: auto;
+  flex-wrap: nowrap;
+}
+.studio-model-inspector__tabs [role="tab"] { min-width: 0; padding-inline: 4px; }
+.studio-model-inspector__tabs > [role="tabpanel"] {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  padding: 0;
+}
+.studio-models-gpu-slider label { gap: 0; }
+/* Label/value are already shown by the paired precision field. The range
+   input keeps its own accessible name, keyboard step and current value. */
+.studio-models-gpu-slider label > span { display: none; }
+.studio-model-facts { margin: 0; }
+.studio-model-facts > div {
+  display: grid;
+  grid-template-columns: minmax(68px, 0.7fr) minmax(0, 1.3fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: var(--ss-font-size-small);
+}
+.studio-model-facts > div + div { border-top: 1px solid var(--ss-line); }
+.studio-model-facts dt { color: var(--ss-muted); }
+.studio-model-facts dd { margin: 0; color: var(--ss-text); overflow-wrap: anywhere; }
+
+.studio-models-table th:nth-child(2) { width: 104px; }
+.studio-models-table th:nth-child(3) { width: 64px; }
+.studio-models-table th:nth-child(4) { width: 70px; }
+.studio-models-table th:nth-child(5) { width: 86px; }
+.studio-models-table th:nth-child(7) { width: 82px; }
+.studio-models-table th:nth-child(1) { width: auto; }

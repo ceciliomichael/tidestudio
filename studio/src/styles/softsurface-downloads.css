@@ -1,0 +1,98 @@
+/* The downloaded model metadata shares the same compact Badge surface as
+   other lists. Keep row layout local instead of overriding Badge internals. */
+.download-model-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  margin-block-start: 7px;
+}
+.downloads-result__copy .download-model-badges {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.download-model-badges > [data-variant] {
+  max-width: 135px;
+  padding: 2px 6px;
+  font-size: 11px;
+}
+.downloads-result {
+  display: grid;
+  width: 100%;
+  text-align: start;
+  box-shadow: none;
+}
+.downloads-result.is-selected {
+  background: var(--ss-selected);
+}
+.downloads-result:not(.is-selected):hover {
+  background: var(--ss-hover);
+}
+.download-activity-card__stop {
+  border: 0;
+  background: transparent;
+}
+.download-activity-card__stop:hover:not(:disabled) {
+  color: var(--ss-red);
+  background: var(--ss-red-bg);
+}
+.download-activity-progress {
+  margin-top: 14px;
+}
+.download-activity-progress > div {
+  color: var(--ss-muted);
+  font-size: 12px;
+}
+.download-activity-progress progress {
+  height: 6px;
+}
+.download-progress-unknown progress {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 8px;
+  border: 0;
+  border-radius: 99px;
+  appearance: none;
+  overflow: hidden;
+  accent-color: var(--ss-green);
+}
+.download-empty-state {
+  border: 0;
+  background: transparent;
+  color: var(--ss-muted);
+}
+.download-empty-state h3 {
+  color: var(--ss-muted);
+  font-size: 12px;
+  font-weight: var(--ss-weight-regular);
+}
+
+/* Model descriptions use the canonical compact markdown layout; badges
+   authored with raw sanitized HTML are grouped without disturbing prose. */
+.download-model-card-content {
+  min-width: 0;
+  max-width: 100%;
+  --ss-md-font-size: 13px;
+}
+.download-model-card-content img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+.download-model-card-content a:has(> img) {
+  display: inline-flex;
+  width: auto;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.download-model-card-content .download-readme__badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.download-model-card-content .download-readme__badge-row > p {
+  margin: 0;
+}

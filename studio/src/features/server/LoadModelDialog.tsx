@@ -1,5 +1,7 @@
 import { ArrowLeft, Eye, Hammer, Search, Square, X } from "lucide-react";
 import { useMemo, useState } from "react";
+import { Input } from "../../components/ui/components/input/Input";
+import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import { Modal } from "../../components/ui/Modal";
@@ -161,7 +163,8 @@ export function LoadModelDialog({
         ) : (
           <div className="load-model-dialog__search">
             <Search size={14} strokeWidth={1.8} aria-hidden="true" />
-            <input
+            <Input
+              variant="ghost"
               type="text"
               aria-label="Filter models"
               value={query}
@@ -220,11 +223,11 @@ export function LoadModelDialog({
                 <span className="load-model-dialog__catalog-size">Size</span>
               </div>
               {filteredModels.length === 0 ? (
-                <div className="load-model-dialog__catalog-empty">
-                  {modelsReady
-                    ? "No local GGUF models found."
-                    : "Loading local models..."}
-                </div>
+                <EmptyState
+                  className="load-model-dialog__catalog-empty"
+                  size="compact"
+                  title={modelsReady ? "No local GGUF models found." : "Loading local models..."}
+                />
               ) : filteredModels.map((model) => {
                 const loaded = loadedIds.has(model.id);
                 const server = servers.find(

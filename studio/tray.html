@@ -7,9 +7,9 @@
     <title>TideStudio Tray</title>
   </head>
   <body>
-    <div class="menu" aria-label="TideStudio tray actions">
-      <a id="toggle" href="#toggle">Show/Hide Window</a>
-      <a id="quit" href="#quit">Quit TideStudio</a>
+    <div class="menu" role="group" aria-label="TideStudio tray actions" inert>
+      <button id="toggle" type="button"><span>Show/Hide Window</span></button>
+      <button id="quit" type="button"><span>Quit TideStudio</span></button>
     </div>
     <script type="module" src="/src/tray/menu.ts"></script>
   </body>

@@ -1,0 +1,6 @@
+# Vendored SoftSurfaceUI files are content-addressed by studio/softsurface.json.
+# Keep the exact registry bytes (including line endings) across Git checkouts.
+/studio/src/components/ui/components/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+/studio/src/components/ui/styles/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+/studio/src/components/ui/utilities/** -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
+/studio/src/components/ui/css.d.ts -text whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol

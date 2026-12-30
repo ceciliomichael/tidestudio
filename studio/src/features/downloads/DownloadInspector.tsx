@@ -12,11 +12,10 @@ import {
   X,
 } from "lucide-react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useState } from "react";
-import ReactMarkdown from "react-markdown";
-import rehypeRaw from "rehype-raw";
-import rehypeSanitize from "rehype-sanitize";
-import remarkGfm from "remark-gfm";
+import { lazy, Suspense, useState } from "react";
+
+import { Badge } from "../../components/ui/components/badge/Badge";
+import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
 import { Button } from "../../components/ui/Button";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { IconButton } from "../../components/ui/IconButton";
@@ -36,14 +35,6 @@ type Props = {
   onClose: () => void;
   onDownload: (file: HuggingFaceFile) => void;
   onStopDownload: (downloadId: string) => void;
-};
-
-type HastNode = {
-  type: string;
-  tagName?: string;
-  properties?: Record<string, unknown>;
-  value?: string;
-  children?: HastNode[];
 };
 
 function progressPercent(activity: DownloadActivity) {
@@ -108,136 +99,6 @@ function repoCapabilityHints(repo: HuggingFaceRepoDetails) {
       visible: haystack.includes("mtp"),
     },
   ].filter((capability) => capability.visible);
-}
-
-function readmeMarkdown(readme: string | null) {
-  if (!readme) return "";
-  const lines = readme.split("\n");
-  if (lines[0]?.trim() !== "---") return readme;
-
-  const end = lines.findIndex(
-    (line, index) => index > 0 && line.trim() === "---",
-  );
-  return end >= 0 ? lines.slice(end + 1).join("\n").trim() : readme;
-}
-
-function hasLinkedImage(node: HastNode, insideLink = false): boolean {
-  const isLink = node.type === "element" && node.tagName === "a";
-  if (node.type === "element" && node.tagName === "img" && insideLink) {
-    return true;
-  }
-
-  return (
-    node.children?.some((child) =>
-      hasLinkedImage(child, insideLink || isLink),
-    ) ?? false
-  );
-}
-
-function hasMeaningfulText(node: HastNode): boolean {
-  if (node.type === "text") {
-    return Boolean(node.value?.trim());
-  }
-  return node.children?.some(hasMeaningfulText) ?? false;
-}
-
-function isWhitespaceNode(node: HastNode) {
-  return node.type === "text" && !node.value?.trim();
-}
-
-function isBadgeBlock(node: HastNode) {
-  return hasLinkedImage(node) && !hasMeaningfulText(node);
-}
-
-function groupReadmeBadgeRows() {
-  return (tree: HastNode) => {
-    const visit = (node: HastNode) => {
-      node.children?.forEach(visit);
-      if (!node.children?.length) return;
-
-      const grouped: HastNode[] = [];
-      let index = 0;
-
-      while (index < node.children.length) {
-        const child = node.children[index];
-        if (!isBadgeBlock(child)) {
-          grouped.push(child);
-          index += 1;
-          continue;
-        }
-
-        const badges: HastNode[] = [child];
-        let cursor = index + 1;
-        while (cursor < node.children.length) {
-          const next = node.children[cursor];
-          if (isWhitespaceNode(next)) {
-            cursor += 1;
-            continue;
-          }
-          if (!isBadgeBlock(next)) break;
-          badges.push(next);
-          cursor += 1;
-        }
-
-        grouped.push({
-          type: "element",
-          tagName: "div",
-          properties: { className: ["download-readme__badge-row"] },
-          children: badges,
-        });
-        index = cursor;
-      }
-
-      node.children = grouped;
-    };
-
-    visit(tree);
-  };
-}
-
-function resolveReadmeUrl(
-  repo: HuggingFaceRepoDetails,
-  value: string | undefined,
-  kind: "link" | "image",
-) {
-  if (!value) return undefined;
-  const raw = value.trim();
-  if (!raw) return undefined;
-
-  if (/^https?:\/\//i.test(raw)) return raw;
-  if (raw.startsWith("//")) return "https:" + raw;
-  if (kind === "image" && raw.startsWith("data:image/")) return raw;
-  if (kind === "link" && raw.startsWith("#")) return raw;
-
-  const origin =
-    repo.source === "modelscope"
-      ? "https://modelscope.cn"
-      : "https://huggingface.co";
-  if (raw.startsWith("/")) {
-    return new URL(raw, origin).toString();
-  }
-
-  if (repo.source === "huggingface") {
-    const mode = kind === "image" ? "resolve" : "blob";
-    return new URL(
-      raw,
-      `https://huggingface.co/${repo.repoId}/${mode}/main/README.md`,
-    ).toString();
-  }
-
-  const relative = new URL(raw, "https://modelscope.local/README.md");
-  let filePath = relative.pathname.replace(/^\//, "");
-  try {
-    filePath = decodeURIComponent(filePath);
-  } catch {
-    // Keep the already-encoded path if it contains malformed percent escapes.
-  }
-  const asset = new URL(
-    `https://modelscope.cn/api/v1/models/${repo.repoId}/repo`,
-  );
-  asset.searchParams.set("Revision", "master");
-  asset.searchParams.set("FilePath", filePath);
-  return asset.toString();
 }
 
 function repositoryPageUrl(repo: HuggingFaceRepoDetails) {
@@ -350,6 +211,8 @@ function DownloadOptionSelector({
   );
 }
 
+const ModelCardMarkdown = lazy(() => import("./ModelCardMarkdown").then(module => ({ default: module.ModelCardMarkdown })));
+
 export function DownloadInspector({
   repo,
   loading,
@@ -362,7 +225,7 @@ export function DownloadInspector({
   if (loading) {
     return (
       <section className="download-inspector">
-        <div className="download-inspector__empty">Resolving model details...</div>
+        <EmptyState size="compact" title="Resolving model details..." className="download-empty-state" role="status" />
       </section>
     );
   }
@@ -370,9 +233,7 @@ export function DownloadInspector({
   if (!repo) {
     return (
       <section className="download-inspector">
-        <div className="download-inspector__empty">
-          Select a model repository to inspect its model files.
-        </div>
+        <EmptyState size="compact" className="download-empty-state" title="Select a model repository" description="Inspect its available model files." />
       </section>
     );
   }
@@ -380,7 +241,7 @@ export function DownloadInspector({
   const modelFiles = repo.files.filter((file) => !file.isMmproj);
   const projectorFiles = repo.files.filter((file) => file.isMmproj);
   const capabilities = repoCapabilityHints(repo);
-  const readme = readmeMarkdown(repo.readme);
+
 
   return (
     <section className="download-inspector download-inspector--model-search">
@@ -445,23 +306,22 @@ export function DownloadInspector({
             </div>
           </div>
 
-          <div className="download-summary-card__tags">
-            {repo.pipelineTag ? <span>{repo.pipelineTag}</span> : null}
+          <div className="download-model-badges">
+            {repo.pipelineTag ? <Badge>{repo.pipelineTag}</Badge> : null}
             {repo.tags
               .filter((tag) => !tag.includes(":"))
               .slice(0, 5)
               .map((tag) => (
-                <span key={tag}>{tag}</span>
+                <Badge key={tag}>{tag}</Badge>
               ))}
           </div>
 
           {capabilities.length > 0 ? (
-            <div className="download-summary-card__capabilities">
+            <div className="download-model-badges">
               {capabilities.map(({ label, icon: Icon }) => (
-                <span key={label}>
-                  <Icon size={12} strokeWidth={1.9} aria-hidden="true" />
+                <Badge key={label} leadingIcon={<Icon size={12} strokeWidth={1.9} />}>
                   {label}
-                </span>
+                </Badge>
               ))}
             </div>
           ) : null}
@@ -483,7 +343,7 @@ export function DownloadInspector({
 
             <div className="download-option-list">
               {modelFiles.length === 0 ? (
-                <div className="download-inspector__empty">No model GGUF files found.</div>
+                <EmptyState size="compact" title="No model GGUF files found." className="download-empty-state" />
               ) : (
                 <DownloadOptionSelector
                   key={repo.repoId + "-models"}
@@ -573,40 +433,10 @@ export function DownloadInspector({
             <FileText size={15} strokeWidth={1.9} aria-hidden="true" />
           </div>
 
-          <div className="download-readme__content">
-            {readme ? (
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                rehypePlugins={[
-                  rehypeRaw,
-                  rehypeSanitize,
-                  groupReadmeBadgeRows,
-                ]}
-                components={{
-                  a: ({ node: _, href, ...props }) => (
-                    <a
-                      {...props}
-                      href={resolveReadmeUrl(repo, href, "link")}
-                      target="_blank"
-                      rel="noreferrer"
-                    />
-                  ),
-                  img: ({ node: _, src, alt, ...props }) => (
-                    <img
-                      {...props}
-                      src={resolveReadmeUrl(repo, src, "image")}
-                      alt={alt ?? ""}
-                      loading="lazy"
-                      decoding="async"
-                    />
-                  ),
-                }}
-              >
-                {readme}
-              </ReactMarkdown>
-            ) : (
-              <p>No README content is available for this repository.</p>
-            )}
+          <div className="download-model-card-content">
+            <Suspense fallback={<p role="status">Loading model card…</p>}>
+              <ModelCardMarkdown repo={repo} />
+            </Suspense>
           </div>
         </section>
 

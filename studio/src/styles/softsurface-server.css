@@ -1,0 +1,67 @@
+/* Server keeps its own compact catalog, settings rows and resizable log area.
+   Shared controls carry the theme; only layout-specific adaptations live here. */
+.server-optional-number > label {
+  gap: 7px;
+  min-height: var(--ss-control-height-sm);
+}
+.server-optional-number > label > span:last-child {
+  order: -1;
+  padding-block: 0;
+}
+.server-load-slider {
+  min-width: 0;
+  width: 100%;
+}
+.server-load-slider > label {
+  gap: 0;
+}
+/* The adjacent exact numeric field already displays the slider label and value. */
+.server-load-slider > label > span {
+  display: none;
+}
+.server-load-slider input {
+  --ss-text: var(--color-progress-fill);
+}
+.running-model-card[data-variant="outline"],
+.supported-endpoints-panel[data-variant="outline"] {
+  box-shadow: none;
+  border-color: var(--loaded-card-border);
+}
+.running-model-card.is-selected[data-variant="outline"] {
+  border-color: var(--color-brand-border);
+}
+.supported-endpoints-panel[data-variant="outline"] {
+  padding: 0;
+}
+.running-model-card .running-model-card__top {
+  justify-content: space-between;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+}
+.running-model-card .running-model-card__model-name-badge {
+  padding: 3px 8px;
+  min-height: 0;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+.supported-endpoint-row__method[data-variant="ghost"] {
+  padding: 0;
+}
+.server-empty-state[data-size="compact"] {
+  align-content: center;
+  gap: 4px;
+}
+.server-empty-state h3,
+.load-model-dialog__catalog-empty h3 {
+  font-size: 13px;
+  font-weight: 500;
+}
+.server-empty-state p {
+  max-width: none;
+}
+.server-logs-panel .server-logs-panel__header,
+.supported-endpoints-panel .supported-endpoints-panel__header {
+  justify-content: space-between;
+  border-radius: 0;
+}

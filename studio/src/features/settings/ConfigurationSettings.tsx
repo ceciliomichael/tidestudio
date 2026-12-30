@@ -1,3 +1,5 @@
+import { Input } from "../../components/ui/components/input/Input";
+import { Card } from "../../components/ui/components/card/Card";
 import { open } from "@tauri-apps/plugin-dialog";
 import { FolderOpen } from "lucide-react";
 import { Button } from "../../components/ui/Button";
@@ -32,7 +34,7 @@ export function ConfigurationSettings({
     <div className="settings-content">
       <section className="settings-section">
         <h2>Storage</h2>
-        <div className="settings-section__group">
+        <Card variant="outline" className="studio-settings-card">
           <div className="settings-storage-card">
             <div className="settings-storage-card__copy">
               <strong>Models directory</strong>
@@ -40,9 +42,14 @@ export function ConfigurationSettings({
             </div>
 
             <div className="settings-storage-editor">
-              <div className="settings-storage-path" title={directory?.path}>
-                {directory?.path ?? "Loading..."}
-              </div>
+              <Input
+                aria-label="Models directory"
+                className="studio-settings-path"
+                readOnly
+                value={directory?.path ?? ""}
+                placeholder="Loading..."
+                title={directory?.path}
+              />
               <Button
                 className="settings-storage-browse"
                 size="compact"
@@ -55,18 +62,19 @@ export function ConfigurationSettings({
             </div>
 
             {directory && !directory.isDefault ? (
-              <button
-                className="settings-storage-reset"
-                type="button"
+              <Button
+                className="studio-settings-reset"
+                variant="ghost"
+                size="compact"
                 disabled={busy}
                 onClick={() => void onReset()}
               >
                 Use default
                 <span>{directory.defaultPath}</span>
-              </button>
+              </Button>
             ) : null}
           </div>
-        </div>
+        </Card>
       </section>
     </div>
   );

@@ -5,7 +5,7 @@ import {
   MessageSquareText,
   Workflow,
 } from "lucide-react";
-import type { CSSProperties } from "react";
+import { Slider } from "../../components/ui/components/slider/Slider";
 import { CollapsibleSection } from "../../components/ui/CollapsibleSection";
 import {
   Dropdown,
@@ -36,11 +36,6 @@ const EMBEDDING_POOLING_OPTIONS: DropdownOption<EmbeddingPooling>[] = [
   { label: "CLS", value: "cls" },
   { label: "Last token", value: "last" },
 ];
-
-function rangeProgressStyle(value: number, max: number): CSSProperties {
-  const progress = Math.min(100, Math.max(0, (value / Math.max(1, max)) * 100));
-  return { "--range-progress": `${progress}%` } as CSSProperties;
-}
 
 export function ModelLoadTab({
   model,
@@ -170,18 +165,15 @@ export function ModelLoadTab({
               })
             }
           />
-          <input
-            className="model-load__range"
-            aria-label="GPU Offload slider"
-            type="range"
-            min={0}
-            max={gpuMax}
-            value={Math.max(0, displayedGpuLayers ?? 0)}
-            style={rangeProgressStyle(Math.max(0, displayedGpuLayers ?? 0), gpuMax)}
-            onChange={(event) =>
-              update({ gpuLayers: Number(event.target.value) })
-            }
-          />
+          <div className="studio-models-gpu-slider">
+            <Slider
+              label="GPU Offload slider"
+              min={0}
+              max={gpuMax}
+              value={Math.max(0, displayedGpuLayers ?? 0)}
+              onValueChange={(gpuLayers) => update({ gpuLayers })}
+            />
+          </div>
           <p className="inspector-control-hint model-load__gpu-layer-hint">
             {model.gpuLayerCount !== null
               ? `0–${model.gpuLayerCount.toLocaleString()} model layers`

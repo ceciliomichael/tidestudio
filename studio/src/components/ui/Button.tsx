@@ -1,37 +1,22 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-
-type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
-type ButtonSize = "default" | "compact";
+import { Button as SurfaceButton } from "./components/button/Button";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   children: ReactNode;
-  variant?: ButtonVariant;
-  size?: ButtonSize;
+  variant?: "primary" | "secondary" | "danger" | "ghost";
+  size?: "default" | "compact";
   fullWidth?: boolean;
 };
 
-export function Button({
-  children,
-  className = "",
-  variant = "secondary",
-  size = "default",
-  fullWidth = false,
-  type = "button",
-  ...props
-}: Props) {
-  const classes = [
-    "ui-button",
-    `ui-button--${variant}`,
-    size === "compact" ? "ui-button--compact" : "",
-    fullWidth ? "ui-button--full" : "",
-    className,
-  ]
-    .filter(Boolean)
-    .join(" ");
-
+export function Button({ children, className = "", variant = "secondary", size = "default", fullWidth = false, ...props }: Props) {
   return (
-    <button className={classes} type={type} {...props}>
+    <SurfaceButton
+      {...props}
+      variant={variant === "danger" ? "destructive" : variant}
+      size={size === "compact" ? "sm" : "md"}
+      className={["ui-button", `ui-button--${variant}`, size === "compact" && "ui-button--compact", fullWidth && "ui-button--full", className].filter(Boolean).join(" ")}
+    >
       {children}
-    </button>
+    </SurfaceButton>
   );
 }

@@ -1,5 +1,8 @@
 import { CheckCircle2, Download, Square } from "lucide-react";
 import { useMemo } from "react";
+import { Button, IconButton } from "../../components/ui/components/button/Button";
+import { Progress } from "../../components/ui/components/progress/Progress";
+import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
 import type { DownloadActivity } from "./types";
 
 type Props = {
@@ -83,40 +86,41 @@ export function DownloadActivityPage({ activities, onClearCompleted, onStopDownl
                             <span title={activity.filename}>{activity.filename}</span>
                           </div>
                         </div>
-                        <button
+                        <IconButton
                           type="button"
+                          variant="ghost"
+                          size="sm"
                           className="download-activity-card__stop"
                           disabled={activity.status === "stopping"}
                           onClick={() => onStopDownload(activity.downloadId)}
-                          aria-label={activity.status === "stopping"
+                          label={activity.status === "stopping"
                             ? `Stopping download of ${activity.filename}`
                             : `Stop downloading ${activity.filename}`}
                           title={activity.status === "stopping" ? "Stopping download" : "Stop download"}
                         >
                           <Square size={13} fill="currentColor" strokeWidth={1.8} aria-hidden="true" />
-                        </button>
+                        </IconButton>
                       </div>
-                      <div className="download-activity-card__progress">
-                        <span className="download-activity-card__status">
-                          {activity.status === "stopping" ? "Stopping..." : "Downloading"}
-                        </span>
-                        <span className="download-activity-card__percent">
-                          {percent === null ? "..." : `${percent}%`}
-                        </span>
-                      </div>
-                      <div
-                        className="download-activity-card__track"
-                        role="progressbar"
-                        aria-label={`Download progress for ${activity.filename}`}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={percent ?? undefined}
-                      >
-                        <div
-                          className="download-activity-card__bar"
-                          style={{ width: percent === null ? "8%" : `${Math.max(percent, 1)}%` }}
+                      {percent === null ? (
+                        <div className="download-progress-unknown">
+                          <div className="download-activity-card__progress">
+                            <span className="download-activity-card__status">
+                              {activity.status === "stopping" ? "Stopping..." : "Downloading"}
+                            </span>
+                            <span className="download-activity-card__percent">...</span>
+                          </div>
+                          <progress aria-label={`Download progress for ${activity.filename}`} />
+                        </div>
+                      ) : (
+                        <Progress
+                          className="download-activity-progress"
+                          label={activity.status === "stopping" ? "Stopping..." : "Downloading"}
+                          value={percent}
+                          size="sm"
+                          tone="success"
+                          aria-label={`Download progress for ${activity.filename}`}
                         />
-                      </div>
+                      )}
                       <div className="download-activity-card__metrics">
                         <div>
                           <span>Speed</span>
@@ -135,7 +139,7 @@ export function DownloadActivityPage({ activities, onClearCompleted, onStopDownl
                 })}
               </div>
             ) : (
-              <div className="download-activity-page__empty">No active downloads.</div>
+              <EmptyState size="compact" className="download-empty-state" title="No active downloads." />
             )}
           </section>
 
@@ -143,9 +147,9 @@ export function DownloadActivityPage({ activities, onClearCompleted, onStopDownl
             <div className="download-activity-page__section-heading">
               <h2>Completed</h2>
               {completed.length > 0 ? (
-                <button className="download-activity-section__clear" type="button" onClick={onClearCompleted}>
+                <Button variant="ghost" size="sm" onClick={onClearCompleted}>
                   Clear completed
-                </button>
+                </Button>
               ) : null}
             </div>
             {completed.length > 0 ? (
@@ -162,9 +166,11 @@ export function DownloadActivityPage({ activities, onClearCompleted, onStopDownl
                 ))}
               </div>
             ) : (
-              <div className="download-activity-page__empty">
-                {active.length > 0 ? "Completed downloads will appear here." : "No completed downloads yet."}
-              </div>
+              <EmptyState
+                size="compact"
+                className="download-empty-state"
+                title={active.length > 0 ? "Completed downloads will appear here." : "No completed downloads yet."}
+              />
             )}
           </section>
         </div>

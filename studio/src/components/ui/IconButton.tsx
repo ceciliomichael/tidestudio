@@ -1,5 +1,6 @@
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type CSSProperties } from "react";
 import type { LucideIcon } from "lucide-react";
+import { IconButton as SurfaceIconButton } from "./components/button/Button";
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
   icon: LucideIcon;
@@ -8,28 +9,20 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
 };
 
 export const IconButton = forwardRef<HTMLButtonElement, Props>(
-  function IconButton(
-    {
-      className = "",
-      icon: Icon,
-      label,
-      size = 17,
-      type = "button",
-      ...props
-    },
-    ref,
-  ) {
+  function IconButton({ className = "", icon: Icon, label, size = 17, title, ...props }, ref) {
     return (
-      <button
-        ref={ref}
-        className={["ui-icon-button", className].filter(Boolean).join(" ")}
-        type={type}
-        aria-label={label}
-        title={label}
+      <SurfaceIconButton
         {...props}
+        ref={ref}
+        size="sm"
+        variant="ghost"
+        label={label}
+        title={title ?? label}
+        className={["ui-icon-button", className].filter(Boolean).join(" ")}
+        style={{ ...props.style, "--ss-icon-size-sm": size + "px" } as CSSProperties}
       >
-        <Icon size={size} strokeWidth={2} aria-hidden="true" />
-      </button>
+        <Icon aria-hidden="true" />
+      </SurfaceIconButton>
     );
   },
 );

@@ -1,0 +1,79 @@
+/* TideStudio consumes the source-owned SoftSurface primitives. The existing
+ * semantic application palette remains the single source of truth, including
+ * persisted light/dark/system appearance. This file adapts tokens, not DOM. */
+:root {
+  --ss-font: "Google Sans Flex Variable", "Google Sans Flex", "Segoe UI", sans-serif;
+  --ss-font-size-control: 14px;
+  --ss-line-control: 20px;
+  --ss-font-size-small: 12px;
+  --ss-line-small: 16px;
+  --ss-font-size-body: 15px;
+  --ss-line-body: 1.5;
+  --ss-control-height-sm: 30px;
+  --ss-control-height-md: 36px;
+  --ss-control-height-lg: 44px;
+  --ss-icon-size-sm: 16px;
+  --ss-icon-size-md: 18px;
+  --ss-icon-size-lg: 22px;
+  --ss-native-text-shift: 0px;
+  --ss-button-weight: 600;
+  --ss-dropdown-weight: 500;
+  --ss-sidebar-weight: 500;
+  --ss-tab-weight: 500;
+  --ss-control-radius: 7px;
+  --ss-card-radius: 10px;
+  --ss-menu-radius: 10px;
+  --ss-menu-item-radius: 6px;
+  --ss-group-radius: 9px;
+  --ss-line: var(--color-border);
+  --ss-bg: var(--color-background);
+  --ss-panel: var(--color-surface);
+  --ss-panel-2: var(--color-surface-muted);
+  --ss-input: var(--color-surface-muted);
+  --ss-field-focus: var(--color-surface-raised);
+  --ss-text: var(--color-foreground);
+  --ss-muted: var(--color-muted-foreground);
+  --ss-accent: var(--color-brand);
+  --ss-focus: var(--color-brand);
+  --ss-hover: var(--color-surface-hover);
+  --ss-selected: var(--color-brand-soft);
+  --ss-primary: var(--color-action);
+  --ss-primary-hover: var(--color-action-hover);
+  --ss-primary-text: var(--color-action-foreground);
+  --ss-primary-disabled: var(--color-disabled);
+  --ss-primary-disabled-text: var(--color-disabled-foreground);
+  --ss-switch-off-track: var(--switch-off-track);
+  --ss-switch-off-thumb: var(--switch-off-thumb);
+  --ss-switch-on-track: var(--switch-on-track);
+  --ss-switch-on-thumb: var(--switch-on-thumb);
+  --ss-switch-on-hover: var(--color-action-hover);
+  --ss-red: var(--color-danger-foreground);
+  --ss-red-bg: var(--color-danger-surface);
+  --ss-red-solid: #b4232d;
+  --ss-green: var(--color-success-foreground);
+  --ss-green-bg: var(--color-success-surface);
+  --ss-green-solid: var(--color-progress-fill);
+  --ss-amber: var(--color-warning);
+  --ss-amber-bg: var(--color-warning-surface);
+  --ss-amber-solid: #8a5a05;
+  --ss-overlay: var(--color-overlay-backdrop);
+  --ss-field-shadow: 0 0 0 1px var(--ss-line);
+  --ss-hover-shadow: var(--ss-field-shadow);
+  --ss-field-hover-shadow: var(--ss-field-shadow);
+  --ss-button-shadow: none;
+  --ss-checkbox-shadow: none;
+  --ss-checkbox-border: 1px solid var(--ss-line);
+  --ss-panel-shadow: 0 0 0 1px var(--ss-line);
+  --ss-floating-shadow: 0 0 0 1px var(--ss-line), 0 4px 14px rgb(0 0 0 / 0.09);
+  --ss-scrollbar-thumb: rgb(124 124 129 / .45);
+  --ss-scrollbar-thumb-hover: rgb(124 124 129 / .75);
+  --shadow-soft: none;
+  --shadow-control-inset: none;
+}
+:root[data-theme="dark"] {
+  --ss-floating-shadow: 0 0 0 1px var(--ss-line), 0 6px 18px rgb(0 0 0 / .35);
+  --ss-scrollbar-thumb: rgb(124 124 129 / .5);
+  --ss-scrollbar-thumb-hover: rgb(146 146 153 / .65);
+  --shadow-soft: none;
+  --shadow-control-inset: none;
+}

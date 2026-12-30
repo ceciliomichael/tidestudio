@@ -1,0 +1,134 @@
+.root {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  font:
+    var(--ss-weight-regular) var(--ss-font-size-control) /
+    var(--ss-line-control) var(--ss-font);
+  color: var(--ss-text);
+}
+.label {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.label output {
+  color: var(--ss-muted);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.track {
+  position: relative;
+  height: 18px;
+  cursor: pointer;
+}
+.fill {
+  position: absolute;
+  inset: 6px 6px;
+  border-radius: var(--ss-track-radius, 999px);
+  pointer-events: none;
+  background: linear-gradient(
+    to right,
+    var(--ss-panel) 0 var(--ss-range-start),
+    var(--ss-text) var(--ss-range-start) var(--ss-range-end),
+    var(--ss-panel) var(--ss-range-end) 100%
+  );
+  box-shadow: var(--ss-field-shadow);
+}
+.track:dir(rtl) .fill {
+  background: linear-gradient(
+    to left,
+    var(--ss-panel) 0 var(--ss-range-start),
+    var(--ss-text) var(--ss-range-start) var(--ss-range-end),
+    var(--ss-panel) var(--ss-range-end) 100%
+  );
+}
+.track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+.track input::-webkit-slider-runnable-track {
+  background: transparent;
+  height: 6px;
+}
+.track input::-moz-range-track {
+  background: transparent;
+  height: 6px;
+}
+.track input::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  margin-top: -3px;
+  width: 12px;
+  height: 12px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: var(--ss-panel);
+  box-shadow: var(--ss-field-shadow);
+  cursor: grab;
+  pointer-events: auto;
+}
+.track input::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: var(--ss-panel);
+  box-shadow: var(--ss-field-shadow);
+  cursor: grab;
+  pointer-events: auto;
+}
+.track input:focus {
+  z-index: 2;
+}
+.track
+  input:focus-visible:where(
+    :not([data-ss-input="pointer"] *)
+  )::-webkit-slider-thumb {
+  background: var(--ss-muted);
+}
+.track
+  input:focus-visible:where(
+    :not([data-ss-input="pointer"] *)
+  )::-moz-range-thumb {
+  background: var(--ss-muted);
+}
+.track input[data-at-end="true"] {
+  z-index: 1;
+}
+.root[data-disabled="true"] {
+  opacity: 0.45;
+}
+.root[data-disabled="true"] .track {
+  cursor: not-allowed;
+}
+.track input:disabled::-webkit-slider-thumb {
+  pointer-events: none;
+}
+.track input:disabled::-moz-range-thumb {
+  pointer-events: none;
+}
+@media (forced-colors: active) {
+  .fill {
+    background: CanvasText;
+  }
+  .track input::-webkit-slider-thumb {
+    background: Highlight;
+    border-color: CanvasText;
+  }
+  .track input::-moz-range-thumb {
+    background: Highlight;
+    border-color: CanvasText;
+  }
+  .track input:focus-visible {
+    outline-color: Highlight;
+  }
+}

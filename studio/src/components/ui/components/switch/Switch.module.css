@@ -1,0 +1,155 @@
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font:
+    var(--ss-weight-regular) var(--ss-font-size-control) /
+    var(--ss-line-control) var(--ss-font);
+  color: var(--ss-text);
+}
+
+.text {
+  composes: compact from "../../styles/typography.module.css";
+  cursor: pointer;
+}
+
+.track {
+  display: block;
+  appearance: none;
+  box-sizing: border-box;
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
+  height: 24px;
+  min-height: 24px;
+  max-height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 9999px;
+  background: transparent;
+  overflow: visible;
+  cursor: pointer;
+  outline: none;
+}
+
+.graphic {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.surface {
+  fill: var(--ss-switch-off-track);
+  transition: fill var(--ss-motion) ease;
+}
+
+.thumb {
+  fill: var(--ss-switch-off-thumb);
+  transition:
+    cx var(--ss-motion) ease,
+    fill var(--ss-motion) ease;
+}
+
+.track[aria-checked="true"] .surface {
+  fill: var(--ss-switch-on-track);
+}
+
+.track[aria-checked="true"] .thumb {
+  fill: var(--ss-switch-on-thumb);
+}
+
+.thumb {
+  cx: calc(22px - var(--thumb-offset, 10px));
+}
+.track[aria-checked="true"] .thumb {
+  --thumb-offset: -10px;
+  cx: calc(22px - var(--thumb-offset));
+}
+:global([dir="rtl"]) .track .thumb {
+  cx: calc(22px + var(--thumb-offset, 10px));
+}
+:global([dir="rtl"]) .track[aria-checked="true"] .thumb {
+  cx: calc(22px + var(--thumb-offset));
+}
+
+.label:hover .track:not(:disabled) .surface {
+  fill: color-mix(in srgb, var(--ss-switch-off-track), var(--ss-text) 12%);
+}
+.label:hover .track[aria-checked="true"]:not(:disabled) .surface {
+  fill: var(--ss-switch-on-hover);
+}
+
+.track:focus-visible:where(:not([data-ss-input="pointer"] *)) .surface {
+  fill: color-mix(in srgb, var(--ss-switch-off-track), var(--ss-text) 20%);
+}
+.track[aria-checked="true"]:focus-visible:where(
+    :not([data-ss-input="pointer"] *)
+  )
+  .surface {
+  fill: var(--ss-switch-on-hover);
+}
+
+.track:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.label[data-disabled="true"] label {
+  cursor: not-allowed;
+}
+
+@media (forced-colors: active) {
+  .graphic {
+    forced-color-adjust: none;
+  }
+  .surface,
+  .label:hover .track:not(:disabled) .surface {
+    fill: ButtonFace;
+    stroke: ButtonText;
+  }
+  .track[aria-checked="true"] .surface,
+  .label:hover .track[aria-checked="true"]:not(:disabled) .surface {
+    fill: Highlight;
+  }
+  .thumb {
+    fill: ButtonText;
+  }
+  .track[aria-checked="true"] .thumb {
+    fill: HighlightText;
+  }
+  .track:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+.label {
+  min-width: 0;
+  max-width: 100%;
+}
+.label label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.track[data-size="sm"] {
+  flex-basis: 36px;
+  width: 36px;
+  min-width: 36px;
+  max-width: 36px;
+  height: 20px;
+  min-height: 20px;
+  max-height: 20px;
+}
+.track[data-size="lg"] {
+  flex-basis: 52px;
+  width: 52px;
+  min-width: 52px;
+  max-width: 52px;
+  height: 28px;
+  min-height: 28px;
+  max-height: 28px;
+}

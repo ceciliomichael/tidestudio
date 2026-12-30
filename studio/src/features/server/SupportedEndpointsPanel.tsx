@@ -1,3 +1,6 @@
+import { Card } from "../../components/ui/components/card/Card";
+import { Badge } from "../../components/ui/components/badge/Badge";
+import { Button } from "../../components/ui/Button";
 import {
   Braces,
   ChevronDown,
@@ -100,14 +103,14 @@ export function SupportedEndpointsPanel() {
   }
 
   return (
-    <section
+    <Card variant="outline" role="region" aria-label="Supported Endpoints"
       className={
         collapsed
           ? "supported-endpoints-panel is-collapsed"
           : "supported-endpoints-panel"
       }
     >
-      <button
+      <Button variant="ghost"
         className="supported-endpoints-panel__header"
         type="button"
         aria-expanded={!collapsed}
@@ -124,7 +127,7 @@ export function SupportedEndpointsPanel() {
           strokeWidth={1.9}
           aria-hidden="true"
         />
-      </button>
+      </Button>
 
       {!collapsed ? (
         <>
@@ -143,18 +146,18 @@ export function SupportedEndpointsPanel() {
                 className="supported-endpoint-row"
                 key={`${endpoint.method}-${endpoint.path}`}
               >
-                <span
+                <Badge variant="ghost"
                   className="supported-endpoint-row__method"
                   data-method={endpoint.method}
                 >
                   {endpoint.method}
-                </span>
+                </Badge>
                 <code>{endpoint.path}</code>
               </div>
             ))}
           </div>
         </>
       ) : null}
-    </section>
+    </Card>
   );
 }

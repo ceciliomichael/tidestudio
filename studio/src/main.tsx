@@ -9,6 +9,14 @@ import {
 } from "./app/workspacePanelPreferences";
 import { getUiPreference } from "./lib/tauri";
 import "./styles/global.css";
+import "./styles/softsurface-theme.css";
+import "./styles/softsurface-controls.css";
+import "./styles/softsurface-workspace.css";
+import "./styles/softsurface-models.css";
+import "./styles/softsurface-server.css";
+import "./styles/softsurface-downloads.css";
+import "./styles/softsurface-settings.css";
+import { OverlayScrollbars } from "./components/ui/components/overlay-scrollbars/OverlayScrollbars";
 
 const PREFERRED_MIN_WINDOW_WIDTH = 1100;
 const PREFERRED_MIN_WINDOW_HEIGHT = 700;
@@ -53,6 +61,7 @@ async function mountApp() {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
       <App initialPanelPreferences={initialPanelPreferences} />
+      <OverlayScrollbars />
     </StrictMode>,
   );
 }

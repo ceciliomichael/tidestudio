@@ -1,4 +1,9 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
+import { Card } from "../../components/ui/components/card/Card";
+import { Badge } from "../../components/ui/components/badge/Badge";
+import { Input } from "../../components/ui/components/input/Input";
+import { Checkbox } from "../../components/ui/components/checkbox/Checkbox";
+import { Slider } from "../../components/ui/components/slider/Slider";
 import { Button } from "../../components/ui/Button";
 import { Dropdown, type DropdownOption } from "../../components/ui/Dropdown";
 import { InputField } from "../../components/ui/InputField";
@@ -64,7 +69,8 @@ function NumberValueInput({
   }, [value]);
 
   return (
-    <input
+    <Input
+      size="sm"
       className="load-model-settings__number"
       type="number"
       min={min}
@@ -112,15 +118,14 @@ function NumericRow({
   return (
     <div className="load-model-settings__field">
       <div className="load-model-settings__field-main">
-        <label className="load-model-settings__optional-label">
-          <span>{label}</span>
-          <input
-            type="checkbox"
+        <div className="server-optional-number">
+          <Checkbox
+            label={label}
             checked={value !== null}
             aria-label={`Override ${label}`}
-            onChange={(event) => onChange(event.target.checked ? autoValue : null)}
+            onCheckedChange={(checked) => onChange(checked ? autoValue : null)}
           />
-        </label>
+        </div>
         {value === null ? (
           <span className="load-model-settings__auto">Auto</span>
         ) : (
@@ -158,12 +163,6 @@ function ToggleRow({
       />
     </div>
   );
-}
-
-function rangeProgressStyle(value: number, min: number, max: number): CSSProperties {
-  const span = Math.max(1, max - min);
-  const progress = Math.min(100, Math.max(0, ((value - min) / span) * 100));
-  return { "--range-progress": `${progress}%` } as CSSProperties;
 }
 
 export function LoadModelSettingsPage({
@@ -284,10 +283,10 @@ export function LoadModelSettingsPage({
           }
         }}
       >
-        <div className="load-model-settings__memory-card">
+        <Card variant="outline" className="load-model-settings__memory-card">
           <div className="load-model-settings__memory-title">
             <strong>Estimated Memory Usage</strong>
-            <span>Beta</span>
+            <Badge>Beta</Badge>
           </div>
           <div className="load-model-settings__memory-values">
             <span>
@@ -297,7 +296,7 @@ export function LoadModelSettingsPage({
               Total <strong>{formatMemoryBytes(memoryEstimate.modelAndKvBytes)}</strong>
             </span>
           </div>
-        </div>
+        </Card>
 
         <section className="load-model-settings__section">
           <div className="load-model-settings__field">
@@ -318,23 +317,17 @@ export function LoadModelSettingsPage({
                 <span>tokens</span>
               </p>
             ) : null}
-            <input
-              className="load-model-settings__range"
-              aria-label="Context Length slider"
-              type="range"
-              min={1}
-              max={contextMax}
-              step={1}
-              value={config.contextSize ?? 4096}
-              style={rangeProgressStyle(
-                config.contextSize ?? 4096,
-                1,
-                contextMax,
-              )}
-              onChange={(event) =>
-                updateNumeric("contextSize", Number(event.target.value))
-              }
-            />
+            <div className="server-load-slider">
+              <Slider
+                label="Context Length"
+                aria-label="Context Length slider"
+                min={1}
+                max={contextMax}
+                step={1}
+                value={config.contextSize ?? 4096}
+                onValueChange={(value) => updateNumeric("contextSize", value)}
+              />
+            </div>
           </div>
 
           <div className="load-model-settings__field">
@@ -350,22 +343,17 @@ export function LoadModelSettingsPage({
                 }
               />
             </label>
-            <input
-              className="load-model-settings__range"
-              aria-label="GPU Offload slider"
-              type="range"
-              min={0}
-              max={gpuMax}
-              value={Math.max(0, displayedGpuLayers ?? 0)}
-              style={rangeProgressStyle(
-                Math.max(0, displayedGpuLayers ?? 0),
-                0,
-                gpuMax,
-              )}
-              onChange={(event) =>
-                updateNumeric("gpuLayers", Number(event.target.value))
-              }
-            />
+            <div className="server-load-slider">
+              <Slider
+                label="GPU Offload"
+                aria-label="GPU Offload slider"
+                min={0}
+                max={gpuMax}
+                step={1}
+                value={Math.max(0, displayedGpuLayers ?? 0)}
+                onValueChange={(value) => updateNumeric("gpuLayers", value)}
+              />
+            </div>
           </div>
 
           <NumericRow

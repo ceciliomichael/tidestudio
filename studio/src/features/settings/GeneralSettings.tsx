@@ -1,3 +1,4 @@
+import { Card } from "../../components/ui/components/card/Card";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { SegmentedField } from "../../components/ui/SegmentedField";
 import type { AppAppearance, AppLanguage } from "../../lib/appearance";
@@ -31,7 +32,7 @@ export function GeneralSettings({
     <div className="settings-content">
       <section className="settings-section">
         <h2>Appearance</h2>
-        <div className="settings-section__group">
+        <Card variant="outline" className="studio-settings-card">
           <div className="settings-row">
             <div className="settings-row__text">
               <strong>Theme</strong>
@@ -46,11 +47,11 @@ export function GeneralSettings({
               />
             </div>
           </div>
-        </div>
+        </Card>
       </section>
       <section className="settings-section">
         <h2>Preferences</h2>
-        <div className="settings-section__group">
+        <Card variant="outline" className="studio-settings-card">
           <div className="settings-row">
             <div className="settings-row__text">
               <strong>Language</strong>
@@ -65,7 +66,7 @@ export function GeneralSettings({
               />
             </div>
           </div>
-        </div>
+        </Card>
       </section>
     </div>
   );

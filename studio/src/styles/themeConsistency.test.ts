@@ -3,21 +3,39 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const css = readFileSync(new URL("./global.css", import.meta.url), "utf8") as string;
-const switchSource = readFileSync(new URL("../components/ui/Switch.tsx", import.meta.url), "utf8") as string;
-const appearanceSource = readFileSync(new URL("../lib/appearance.ts", import.meta.url), "utf8") as string;
-const traySource = readFileSync(new URL("../tray/menu.ts", import.meta.url), "utf8") as string;
-const trayCss = readFileSync(new URL("../tray/menu.css", import.meta.url), "utf8") as string;
-const loadModelDialogSource = readFileSync(new URL("../features/server/LoadModelDialog.tsx", import.meta.url), "utf8") as string;
+function read(relativePath: string): string {
+  return readFileSync(new URL(relativePath, import.meta.url), "utf8") as string;
+}
 
-function themeTokens(selector: string): Record<string, string> {
-  const start = css.indexOf(`${selector} {`);
+function surfaceStyles(component: string, filename: string): string {
+  return read(`../components/ui/components/${component}/${filename}.module.css`);
+}
+
+const css = read("./global.css");
+const surfaceTheme = read("./softsurface-theme.css");
+const settingsCss = read("./softsurface-settings.css");
+const sidebarCss = surfaceStyles("sidebar", "Sidebar");
+const dropdownCss = surfaceStyles("dropdown", "Dropdown");
+const toggleCss = surfaceStyles("toggle", "Toggle");
+const switchCss = surfaceStyles("switch", "Switch");
+const badgeCss = surfaceStyles("badge", "Badge");
+const progressCss = surfaceStyles("progress", "Progress");
+const buttonCss = surfaceStyles("button", "Button");
+const dialogCss = surfaceStyles("dialog", "Dialog");
+const switchSource = read("../components/ui/Switch.tsx");
+const appearanceSource = read("../lib/appearance.ts");
+const traySource = read("../tray/menu.ts");
+const trayCss = read("../tray/menu.css");
+const loadModelDialogSource = read("../features/server/LoadModelDialog.tsx");
+
+function themeTokens(selector: string, source = css): Record<string, string> {
+  const start = source.indexOf(`${selector} {`);
   expect(start).toBeGreaterThanOrEqual(0);
-  const end = css.indexOf("\n}", start);
+  const end = source.indexOf("\n}", start);
   expect(end).toBeGreaterThan(start);
 
   return Object.fromEntries(
-    [...css.slice(start, end).matchAll(/(--[a-z-]+):\s*([^;]+);/g)].map((match) => [
+    [...source.slice(start, end).matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map((match) => [
       match[1],
       match[2].trim(),
     ]),
@@ -26,6 +44,22 @@ function themeTokens(selector: string): Record<string, string> {
 
 const light = themeTokens(":root");
 const dark = { ...light, ...themeTokens(':root[data-theme="dark"]') };
+const surfaceLight = { ...light, ...themeTokens(":root", surfaceTheme) };
+const surfaceDark = { ...dark, ...themeTokens(":root", surfaceTheme), ...themeTokens(':root[data-theme="dark"]', surfaceTheme) };
+
+function token(theme: Record<string, string>, name: string): string {
+  let current = theme[name];
+  const visited = new Set([name]);
+  let alias = current?.match(/^var\((--[a-z0-9-]+)\)$/);
+  while (alias) {
+    expect(visited.has(alias[1]), `Circular theme alias: ${name}`).toBe(false);
+    visited.add(alias[1]);
+    current = theme[alias[1]];
+    alias = current?.match(/^var\((--[a-z0-9-]+)\)$/);
+  }
+  expect(current, `Theme token ${name} must resolve`).toBeDefined();
+  return current;
+}
 
 function luminance(color: string): number {
   expect(color).toMatch(/^#[0-9a-f]{6}$/i);
@@ -111,7 +145,7 @@ describe("TideStudio TideCode theme parity", () => {
     }
   });
 
-  it("hides only dark-mode green borders and keeps the split divider", () => {
+  it("uses a theme-specific brand-border palette and keeps the split divider", () => {
     expect(light["--color-brand-border"]).toBe("#789a93");
     expect(light["--selected-item-border"]).not.toBe("transparent");
     expect(dark["--color-brand-border"]).toBe("transparent");
@@ -120,77 +154,85 @@ describe("TideStudio TideCode theme parity", () => {
     expect(dark["--commit-action-divider"]).toBe("rgb(255 255 255 / 0.26)");
     expect(dark["--color-border"]).not.toBe("transparent");
 
-    const runtime = css.slice(
-      css.indexOf(".runtime-settings__split {"),
-      css.indexOf(".runtime-settings__action-menu {"),
-    );
-    expect(runtime).toContain("box-shadow: inset 0 0 0 1px var(--selected-item-border)");
-    expect(runtime.match(/border-left: 1px solid var\(--commit-action-divider\)/g)).toHaveLength(2);
-    expect(runtime).not.toMatch(/rgb\(255 255 255 \/ 15%\)/);
-
-    expect(css).toMatch(/\.navigation-item\.is-active\s*\{[^}]*var\(--color-brand-soft\)/s);
-    expect(css).toMatch(/\.settings-sidebar__item\.is-active\s*\{[^}]*var\(--color-brand-soft\)/s);
+    expect(settingsCss).toMatch(/\.studio-runtime-split \[aria-haspopup="menu"\]\s*\{[^}]*border-inline-start: 1px solid var\(--commit-action-divider\)/s);
+    const runtimeSource = read("../features/settings/RuntimeSettings.tsx");
+    expect(runtimeSource).toContain('layout="attached"');
+    expect(runtimeSource).toContain('triggerProps={{ variant: "primary"');
   });
 
-  it("keeps every green GGUF badge and selected item readable in both themes", () => {
-    const formatBadgeRules = [...css.matchAll(
-      /\.downloads-result__meta \.downloads-result__format\s*\{([^}]+)\}/g,
-    )];
-    expect(formatBadgeRules.length).toBeGreaterThanOrEqual(2);
-    const finalFormatRule = formatBadgeRules.at(-1)?.[1] ?? "";
-    expect(finalFormatRule).toContain("color: var(--color-brand-soft-foreground)");
-    expect(finalFormatRule).toContain("background: var(--color-brand-soft)");
+  it("uses the application palette in SoftSurfaceUI controls and surfaces", () => {
+    for (const theme of [surfaceLight, surfaceDark]) {
+      for (const [primitive, semantic] of [
+        ["--ss-bg", "--color-background"],
+        ["--ss-panel", "--color-surface"],
+        ["--ss-panel-2", "--color-surface-muted"],
+        ["--ss-hover", "--color-surface-hover"],
+        ["--ss-line", "--color-border"],
+        ["--ss-text", "--color-foreground"],
+        ["--ss-muted", "--color-muted-foreground"],
+        ["--ss-selected", "--color-brand-soft"],
+        ["--ss-primary", "--color-action"],
+        ["--ss-primary-hover", "--color-action-hover"],
+        ["--ss-primary-text", "--color-action-foreground"],
+        ["--ss-overlay", "--color-overlay-backdrop"],
+      ]) {
+        expect(token(theme, primitive)).toBe(token(theme, semantic));
+      }
 
-    for (const selector of [
-      ".download-option-card__copy .download-option-card__format",
-      ".download-summary-card__capabilities span",
-      ".navigation-item.is-active",
-      ".settings-sidebar__item.is-active",
-      ".ui-dropdown__option[aria-selected=\"true\"]",
-      ".ui-dropdown__badge",
-    ]) {
-      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]+)\\}`));
-      expect(match?.[1], `${selector} must explicitly define text color`).toContain(
-        "color: var(--color-brand-soft-foreground)",
-      );
+      for (const [foreground, background] of [
+        ["--ss-text", "--ss-bg"],
+        ["--ss-text", "--ss-selected"],
+        ["--ss-text", "--ss-panel"],
+        ["--ss-muted", "--ss-panel"],
+        ["--ss-muted", "--ss-panel-2"],
+        ["--ss-primary-text", "--ss-primary"],
+        ["--ss-primary-text", "--ss-primary-hover"],
+        ["--ss-green", "--ss-green-bg"],
+        ["--ss-amber", "--ss-amber-bg"],
+      ]) {
+        expect(
+          contrast(token(theme, foreground), token(theme, background)),
+          `${foreground} on ${background}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
-    for (const theme of [light, dark]) {
-      expect(
-        contrast(theme["--color-brand-soft-foreground"], theme["--color-brand-soft"]),
-      ).toBeGreaterThanOrEqual(4.5);
+    expect(buttonCss).toContain("--button-background: var(--ss-primary, var(--ss-text))");
+    expect(buttonCss).toContain("color: var(--ss-primary-text, var(--ss-bg))");
+    expect(sidebarCss).toMatch(/\.item\[data-active="true"\]\s*\{[^}]*background: var\(--ss-selected\);[^}]*color: var\(--ss-text\);/s);
+    expect(dropdownCss).toMatch(/\.option\[aria-selected="true"\]\s*\{[^}]*background: var\(--ss-selected\)/s);
+    expect(toggleCss).toMatch(/\.toggle\[aria-pressed="true"\]\s*\{[^}]*--button-background: var\(--ss-selected\)/s);
+    expect(badgeCss).toMatch(/\.neutral\s*\{[^}]*background: var\(--ss-panel-2\);[^}]*color: var\(--ss-muted\)/s);
+    expect(dialogCss).toContain("background: var(--ss-overlay)");
+  });
+
+  it("styles both checked and unchecked switches using the canonical primitive", () => {
+    expect(switchSource).toContain('from "./components/switch/Switch"');
+    expect(switchSource).toContain('onCheckedChange={onChange}');
+    expect(switchCss).toMatch(/\.surface\s*\{[^}]*fill: var\(--ss-switch-off-track\)/s);
+    expect(switchCss).toMatch(/\.thumb\s*\{[^}]*fill: var\(--ss-switch-off-thumb\)/s);
+    expect(switchCss).toMatch(/\.track\[aria-checked="true"\] \.surface\s*\{[^}]*fill: var\(--ss-switch-on-track\)/s);
+    expect(switchCss).toMatch(/\.track\[aria-checked="true"\] \.thumb\s*\{[^}]*fill: var\(--ss-switch-on-thumb\)/s);
+    for (const theme of [surfaceLight, surfaceDark]) {
+      expect(token(theme, "--ss-switch-on-track")).toBe(token(theme, "--ss-primary"));
+      expect(token(theme, "--ss-switch-on-thumb")).toBe(token(theme, "--ss-primary-text"));
+      expect(token(theme, "--ss-switch-off-thumb")).toBe("#ffffff");
+      expect(contrast(token(theme, "--ss-switch-on-thumb"), token(theme, "--ss-switch-on-track"))).toBeGreaterThanOrEqual(3);
+      expect(contrast(token(theme, "--ss-switch-off-track"), token(theme, "--ss-panel"))).toBeGreaterThanOrEqual(3);
+      expect(contrast(token(theme, "--ss-switch-off-thumb"), token(theme, "--ss-switch-off-track"))).toBeGreaterThanOrEqual(3);
     }
   });
 
-  it("styles both checked and unchecked switches without Tailwind utilities", () => {
-    expect(switchSource).toContain("['tide-switch', className]");
-    expect(switchSource).not.toContain("bg-brand");
-    expect(switchSource).not.toContain("bg-border");
-    expect(switchSource).not.toContain("bg-white");
-
-    expect(css).toMatch(/\.tide-switch\[aria-checked="true"\]\s*\{[^}]*var\(--switch-on-track\)/s);
-    expect(css).toMatch(/\.tide-switch\[aria-checked="true"\] > span\s*\{[^}]*var\(--switch-on-thumb\)/s);
-    for (const theme of [light, dark]) {
-      expect(theme["--switch-on-track"]).toBe("var(--color-action)");
-      expect(theme["--switch-on-thumb"]).toBe("var(--color-action-foreground)");
-      expect(theme["--switch-off-thumb"]).toBe("#ffffff");
-      expect(contrast(theme["--switch-off-track"], theme["--color-surface"])).toBeGreaterThanOrEqual(3);
-      expect(contrast(theme["--switch-off-thumb"], theme["--switch-off-track"])).toBeGreaterThanOrEqual(3);
+  it("keeps semantic status and progress colors separate from the selected-state accent", () => {
+    for (const theme of [surfaceLight, surfaceDark]) {
+      for (const name of ["--ss-green", "--ss-red", "--ss-green-solid"]) {
+        expect(token(theme, name)).not.toBe(token(theme, "--ss-selected"));
+      }
+      expect(token(theme, "--ss-green-solid")).toBe(token(theme, "--color-progress-fill"));
+      expect(contrast(token(theme, "--color-progress-foreground"), token(theme, "--ss-green-solid"))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(token(theme, "--ss-green"), token(theme, "--ss-panel-2"))).toBeGreaterThanOrEqual(3);
     }
-  });
-
-  it("keeps status/progress colors separate from the selected-state accent", () => {
-    for (const theme of [light, dark]) {
-      expect(theme["--color-success-foreground"]).not.toBe(theme["--color-action"]);
-      expect(theme["--color-danger-foreground"]).not.toBe(theme["--color-action"]);
-      expect(theme["--color-progress-fill"]).not.toBe(theme["--color-action"]);
-      expect(
-        contrast(theme["--color-progress-foreground"], theme["--color-progress-fill"]),
-      ).toBeGreaterThanOrEqual(4.5);
-    }
-    expect(css).toContain("background: var(--color-progress-fill);");
-    expect(css).toContain("background: var(--color-success-surface);");
-    expect(css).toContain("background: var(--color-overlay-backdrop);");
+    expect(progressCss).toMatch(/\[data-tone="success"\]\s*\{[^}]*--progress-color: var\(--ss-green\)/s);
+    expect(badgeCss).toMatch(/\.success\s*\{[^}]*background: var\(--ss-green-bg\);[^}]*color: var\(--ss-green\)/s);
   });
 
   it("propagates resolved light/dark/system appearance to the tray and window", () => {
@@ -213,7 +255,8 @@ describe("TideStudio TideCode theme parity", () => {
   it("keeps the Load Model back button's hover identical to the close button", () => {
     expect(loadModelDialogSource).toContain('className="ui-modal__close load-model-settings__back"');
     expect(css).toMatch(/\.load-model-dialog \.ui-modal__close\s*\{[^}]*width: 26px;[^}]*height: 26px;/s);
-    expect(css).toMatch(/\.ui-icon-button:hover:not\(:disabled\)\s*\{[^}]*background: var\(--color-surface-muted\);/s);
+    expect(loadModelDialogSource).toContain('className="ui-modal__close"');
+    expect(buttonCss).toMatch(/\.ghost:hover:not\(:disabled\)\s*\{[^}]*--button-background: var\(--ss-hover\);/s);
     expect(css).not.toContain(".load-model-settings__back.ui-icon-button");
   });
 });

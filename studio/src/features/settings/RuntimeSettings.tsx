@@ -1,8 +1,15 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { AlertCircle, Download, LoaderCircle, RefreshCw, Square } from "lucide-react";
+import { AlertCircle, ChevronDown, Download, LoaderCircle, RefreshCw, Square } from "lucide-react";
 import { Button } from "../../components/ui/Button";
-import { Dropdown } from "../../components/ui/Dropdown";
+import { DropdownMenu } from "../../components/ui/components/dropdown-menu/DropdownMenu";
+import { Alert } from "../../components/ui/components/alert/Alert";
+import { Badge } from "../../components/ui/components/badge/Badge";
+import { Button as SurfaceButton } from "../../components/ui/components/button/Button";
+import { ButtonGroup } from "../../components/ui/components/button-group/ButtonGroup";
+import { Card } from "../../components/ui/components/card/Card";
+import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
+import { Progress } from "../../components/ui/components/progress/Progress";
 import {
   cancelInferenceRuntimeInstall,
   getRuntimes,
@@ -65,7 +72,7 @@ function RuntimeLoading() {
             </div>
             <span>4 runtimes</span>
           </div>
-          <div className="runtime-settings__list">
+          <Card variant="outline" className="studio-settings-card">
             {loadingRows.map((row, index) => (
               <div className="runtime-settings__item" key={index}>
                 <div className="runtime-settings__item-main">
@@ -86,7 +93,7 @@ function RuntimeLoading() {
                 </div>
               </div>
             ))}
-          </div>
+          </Card>
         </section>
       ))}
     </div>
@@ -116,22 +123,24 @@ function RuntimeTransfer({ progress }: { progress: RuntimeInstallProgress }) {
 
   return (
     <div className="runtime-settings__transfer" role="status">
-      <div className="runtime-settings__transfer-heading">
-        <span>{label + packageLabel}</span>
-        <strong className="runtime-settings__percent">
-          {value !== null ? value + "%" : finalizing ? "Downloaded" : "In progress"}
-        </strong>
-      </div>
-      <div
-        className={"runtime-settings__track" + (value === null && downloading ? " is-indeterminate" : "")}
-        role="progressbar"
-        aria-label={hasOverall ? "Overall download progress" : "Current package download progress"}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={value ?? undefined}
-      >
-        <div className="runtime-settings__track-fill" style={value !== null ? { width: value + "%" } : undefined} />
-      </div>
+      {value !== null ? (
+        <Progress
+          label={label + packageLabel}
+          value={value}
+          size="sm"
+          tone="success"
+        />
+      ) : (
+        <>
+          <div className="runtime-settings__transfer-heading">
+            <span>{label + packageLabel}</span>
+            <span>{finalizing ? "Downloaded" : "In progress"}</span>
+          </div>
+          {downloading ? (
+            <progress className="studio-runtime-indeterminate" aria-label="Current package download progress" />
+          ) : null}
+        </>
+      )}
       {downloading && metrics ? (
         <div className="runtime-settings__transfer-footer">
           <span>{metrics}</span>
@@ -287,29 +296,29 @@ export function RuntimeSettings() {
           ) : null}
         </div>
         {operationError ? (
-          <div className="runtime-settings__notice" role="alert">
-            <AlertCircle size={17} aria-hidden="true" />
-            <span>{operationError}</span>
-            <button aria-label="Dismiss error" onClick={() => setOperationError("")} type="button">Dismiss</button>
-          </div>
+          <Alert title="Runtime operation failed" tone="danger" icon={<AlertCircle />}>
+            <div className="studio-runtime-notice">
+              <span>{operationError}</span>
+              <Button size="compact" variant="ghost" aria-label="Dismiss error" onClick={() => setOperationError("")}>Dismiss</Button>
+            </div>
+          </Alert>
         ) : null}
         {catalogState === "loading" ? <RuntimeLoading /> : null}
         {catalogState === "error" ? (
-          <div className="runtime-settings__empty" role="alert">
-            <AlertCircle size={22} aria-hidden="true" />
-            <strong>Could not load runtimes</strong>
-            <p>{catalogError}</p>
-            <Button variant="primary" size="compact" onClick={() => void refresh()}>
-              <RefreshCw size={14} aria-hidden="true" /> Try again
-            </Button>
-          </div>
+          <EmptyState
+            role="alert"
+            title="Could not load runtimes"
+            description={catalogError}
+            icon={<AlertCircle />}
+            action={<Button variant="primary" size="compact" onClick={() => void refresh()}><RefreshCw size={14} aria-hidden="true" /> Try again</Button>}
+          />
         ) : null}
         {catalogState === "ready" && runtimes.length === 0 ? (
-          <div className="runtime-settings__empty">
-            <strong>No runtimes found</strong>
-            <p>Refresh to check your installed inference engines.</p>
-            <Button variant="primary" size="compact" onClick={() => void refresh()}>Try again</Button>
-          </div>
+          <EmptyState
+            title="No runtimes found"
+            description="Refresh to check your installed inference engines."
+            action={<Button variant="primary" size="compact" onClick={() => void refresh()}>Try again</Button>}
+          />
         ) : null}
         {catalogState === "ready" && runtimes.length > 0 ? (
           <div className="runtime-settings__groups">
@@ -327,19 +336,19 @@ export function RuntimeSettings() {
                     </div>
                     <span>{items.length} runtimes</span>
                   </div>
-                  <div className="runtime-settings__list">
+                  <Card variant="outline" className="studio-settings-card">
                     <article className="runtime-settings__item runtime-settings__auto-row">
                       <div className="runtime-settings__item-main">
                         <div className="runtime-settings__identity">
                           <strong>Automatic</strong>
                           <p>Choose the best compatible installed runtime</p>
                           <div className="runtime-settings__meta">
-                            <span className="runtime-settings__status">Default selection</span>
+                            <Badge>Default selection</Badge>
                           </div>
                         </div>
                         <div className="runtime-settings__actions">
                           {preferred === "auto" ? (
-                            <span className="runtime-settings__preferred">Preferred</span>
+                            <Badge variant="outline">Preferred</Badge>
                           ) : (
                             <Button
                               size="compact"
@@ -368,9 +377,7 @@ export function RuntimeSettings() {
                               <strong>{runtime.name}</strong>
                               <p>{runtimeDescription(runtime)}</p>
                               <div className="runtime-settings__meta">
-                                <span className={"runtime-settings__status" + (runtime.installed ? " is-installed" : "")}>
-                                  {status}
-                                </span>
+                                <Badge>{status}</Badge>
                                 <span>{runtime.version}</span>
                                 {selected && !runtime.installed ? (
                                   <span>Preferred runtime unavailable; fallback will be used</span>
@@ -387,36 +394,30 @@ export function RuntimeSettings() {
                               ) : working ? (
                                 <Button size="compact" disabled><LoaderCircle size={14} className="runtime-settings__spin" aria-hidden="true" /> Removing</Button>
                               ) : runtime.installed ? (
-                                <div className={"runtime-settings__split" + (selected ? " is-preferred" : "")}>
-                                  <button
-                                    className="runtime-settings__split-primary"
-                                    type="button"
+                                <ButtonGroup label={runtime.name + " selection"} layout="attached" className="studio-runtime-split">
+                                  <SurfaceButton
+                                    size="sm"
+                                    variant="primary"
                                     disabled={selected || Boolean(busyId) || Boolean(switchingEngine) || !runtime.compatible}
                                     onClick={() => void chooseRuntime(group.engine, runtime.id)}
                                   >
                                     {selected ? "Preferred" : isSwitching ? "Saving..." : "Use"}
-                                  </button>
-                                  <Dropdown
-                                    mode="action"
-                                    value=""
-                                    options={[
-                                      { label: "Use", value: "use" },
+                                  </SurfaceButton>
+                                  <DropdownMenu
+                                    label={"Actions for " + runtime.name}
+                                    align="end"
+                                    iconOnly
+                                    triggerContent={<ChevronDown aria-hidden="true" />}
+                                    triggerProps={{ variant: "primary", size: "sm" }}
+                                    disabled={Boolean(busyId) || Boolean(switchingEngine)}
+                                    items={[
+                                      { id: "use", label: "Use", onSelect: () => void chooseRuntime(group.engine, runtime.id) },
                                       ...(runtime.id === "llama-cuda"
                                         ? []
-                                        : [{ label: "Remove", value: "remove" }]),
+                                        : [{ id: "remove", label: "Remove", onSelect: () => void remove(runtime.id) }]),
                                     ]}
-                                    ariaLabel={"Actions for " + runtime.name}
-                                    onChange={(action) => {
-                                      if (action === "use") {
-                                        void chooseRuntime(group.engine, runtime.id);
-                                      } else {
-                                        void remove(runtime.id);
-                                      }
-                                    }}
-                                    disabled={Boolean(busyId) || Boolean(switchingEngine)}
-                                    menuClassName="runtime-settings__action-menu"
                                   />
-                                </div>
+                                </ButtonGroup>
                               ) : (
                                 <Button size="compact" variant="primary" disabled={Boolean(busyId) || Boolean(switchingEngine) || !runtime.compatible} onClick={() => void install(runtime.id)}>
                                   <Download size={14} aria-hidden="true" />
@@ -429,7 +430,7 @@ export function RuntimeSettings() {
                         </article>
                       );
                     })}
-                  </div>
+                  </Card>
                 </section>
               );
             })}

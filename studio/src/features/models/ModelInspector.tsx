@@ -1,21 +1,12 @@
-import {
-  Activity,
-  Bot,
-  Download,
-  Info,
-} from "lucide-react";
-import { useEffect, useState } from "react";
-import {
-  SegmentedField,
-  type SegmentedFieldOption,
-} from "../../components/ui/SegmentedField";
+import { Activity, Bot, Download, Info } from "lucide-react";
+import { useState } from "react";
+import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
+import { Tabs } from "../../components/ui/components/tabs/Tabs";
 import type { ModelConfig } from "../../lib/config";
 import { ModelInfoTab } from "./ModelInfoTab";
 import { ModelInferenceTab } from "./ModelInferenceTab";
 import { ModelLoadTab } from "./ModelLoadTab";
 import type { CatalogModel } from "./types";
-
-type InspectorTab = "info" | "load" | "inference";
 
 type Props = {
   selectedModel: CatalogModel | null;
@@ -25,84 +16,53 @@ type Props = {
   onChange: (config: ModelConfig) => void;
 };
 
-const TABS: readonly SegmentedFieldOption<InspectorTab>[] = [
-  {
-    label: "Info",
-    value: "info",
-    icon: Info,
-  },
-  {
-    label: "Load",
-    value: "load",
-    icon: Download,
-  },
-  {
-    label: "Inference",
-    value: "inference",
-    icon: Activity,
-  },
-];
-
-export function ModelInspector({
-  selectedModel,
-  availableModels,
-  config,
-  runtimeLoaded = false,
-  onChange,
-}: Props) {
-  const [tab, setTab] = useState<InspectorTab>("info");
-
-  useEffect(() => {
-    setTab("info");
-  }, [selectedModel?.id]);
-
+export function ModelInspector({ selectedModel, config, ...props }: Props) {
   if (!selectedModel || !config) {
     return (
       <section className="model-inspector">
-        <div className="model-inspector__empty">
-          Select a model to inspect and configure it.
-        </div>
+        <EmptyState
+          className="studio-models-empty"
+          size="compact"
+          icon={<Bot size={20} />}
+          title="No model selected"
+          description="Select a model to inspect and configure it."
+        />
       </section>
     );
   }
 
+  return <SelectedModelInspector key={selectedModel.id} model={selectedModel} config={config} {...props} />;
+}
+
+function SelectedModelInspector({
+  model, config, runtimeLoaded = false, availableModels, onChange,
+}: Omit<Props, "selectedModel" | "config"> & { model: CatalogModel; config: ModelConfig }) {
+  const [tab, setTab] = useState("info");
+  const shared = { model, config, runtimeLoaded, onChange };
+
   return (
-    <section className="model-inspector">
+    <section className="model-inspector studio-model-inspector" aria-label="Selected model">
       <header className="model-inspector__header">
         <div className="model-inspector__title">
           <Bot size={16} strokeWidth={1.9} aria-hidden="true" />
-          <strong title={selectedModel.name}>{selectedModel.name}</strong>
+          <strong title={model.name}>{model.name}</strong>
         </div>
-
-        <SegmentedField
-          ariaLabel="Model inspector"
-          className="model-inspector__tabs"
-          options={TABS}
-          value={tab}
-          onChange={setTab}
-        />
       </header>
-
-      <div className="model-inspector__content">
-        {tab === "info" ? <ModelInfoTab model={selectedModel} /> : null}
-        {tab === "load" ? (
-          <ModelLoadTab
-            model={selectedModel}
-            availableModels={availableModels}
-            config={config}
-            runtimeLoaded={runtimeLoaded}
-            onChange={onChange}
-          />
-        ) : null}
-        {tab === "inference" ? (
-          <ModelInferenceTab
-            model={selectedModel}
-            config={config}
-            runtimeLoaded={runtimeLoaded}
-            onChange={onChange}
-          />
-        ) : null}
-      </div>
+      <Tabs
+        className="studio-model-inspector__tabs"
+        label="Model inspector"
+        variant="ghost"
+        indicator="none"
+        fullWidth
+        size="sm"
+        value={tab}
+        onValueChange={setTab}
+        items={[
+          { value: "info", label: "Info", icon: <Info size={15} />, content: tab === "info" && <ModelInfoTab model={model} /> },
+          { value: "load", label: "Load", icon: <Download size={15} />, content: tab === "load" && <ModelLoadTab {...shared} availableModels={availableModels} /> },
+          { value: "inference", label: "Inference", icon: <Activity size={15} />, content: tab === "inference" && <ModelInferenceTab {...shared} /> },
+        ]}
+      />
     </section>
   );
 }

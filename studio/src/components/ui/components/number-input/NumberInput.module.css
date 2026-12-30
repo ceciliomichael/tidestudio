@@ -1,0 +1,21 @@
+.group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+.group > input,
+.group > span {
+  flex: 1;
+  min-width: 0;
+}
+.group input {
+  text-align: center;
+  appearance: textfield;
+}
+.group input::-webkit-inner-spin-button,
+.group input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}

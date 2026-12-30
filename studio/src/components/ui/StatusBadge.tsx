@@ -1,18 +1,12 @@
 import type { LucideIcon } from "lucide-react";
-
-type Tone = "neutral" | "success";
+import { Badge } from "./components/badge/Badge";
 
 type Props = {
   icon: LucideIcon;
   label: string;
-  tone?: Tone;
+  tone?: "neutral" | "success";
 };
 
 export function StatusBadge({ icon: Icon, label, tone = "neutral" }: Props) {
-  return (
-    <div className={`ui-status-badge ui-status-badge--${tone}`}>
-      <Icon size={14} strokeWidth={2} aria-hidden="true" />
-      <span>{label}</span>
-    </div>
-  );
+  return <Badge tone={tone} leadingIcon={<Icon aria-hidden="true" />}>{label}</Badge>;
 }

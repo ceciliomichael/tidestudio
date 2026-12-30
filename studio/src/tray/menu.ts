@@ -40,11 +40,20 @@ async function initializeAppearance() {
 }
 
 async function initializeVisibility() {
+  function applyVisibility(visible: boolean) {
+    menu.dataset.visible = visible ? "true" : "false";
+    menu.inert = !visible;
+  }
+
+  let receivedVisibilityEvent = false;
   await listen<boolean>("tray-popup-visibility", ({ payload }) => {
-    menu.dataset.visible = payload ? "true" : "false";
+    receivedVisibilityEvent = true;
+    applyVisibility(payload);
   });
   const visible = await invoke<boolean>("tray_popup_visible");
-  menu.dataset.visible = visible ? "true" : "false";
+  if (!receivedVisibilityEvent) {
+    applyVisibility(visible);
+  }
 }
 
 void initializeVisibility().catch(console.error);

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Input } from "../../components/ui/components/input/Input";
 import { Button } from "../../components/ui/Button";
 import {
   KeyRound,
@@ -82,8 +83,9 @@ export function ServerSettingsDialog({
                 </span>
                 <small>Public API port</small>
               </div>
-              <input
-                className="ui-input ui-input--compact server-settings-dialog__number"
+              <Input
+                size="sm"
+                className="server-settings-dialog__number"
                 type="number"
                 min={1}
                 max={65535}
@@ -207,8 +209,9 @@ export function ServerSettingsDialog({
                 </span>
                 <small>Minutes before an idle model unloads</small>
               </div>
-              <input
-                className="ui-input ui-input--compact server-settings-dialog__number"
+              <Input
+                size="sm"
+                className="server-settings-dialog__number"
                 type="number"
                 min={1}
                 value={ttlInput}

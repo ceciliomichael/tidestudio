@@ -1,5 +1,9 @@
 import { ArrowLeft, Settings2 } from "lucide-react";
 
+import {
+  Sidebar, SidebarBrand, SidebarContent, SidebarHeader, SidebarItem,
+} from "../../components/ui/components/sidebar/Sidebar";
+
 export type SettingsSectionId = "general" | "configuration" | "runtimes";
 
 type Props = {
@@ -16,28 +20,23 @@ const sections: { id: SettingsSectionId; title: string; description: string }[] 
 
 export function SettingsSidebar({ selected, onSelect, onBack }: Props) {
   return (
-    <aside className="settings-sidebar">
-      <button className="settings-back" type="button" onClick={onBack}>
-        <ArrowLeft size={17} aria-hidden="true" /> Back to app
-      </button>
-      <div className="settings-sidebar__title">
-        <Settings2 size={17} aria-hidden="true" />
-        <strong>Settings</strong>
-      </div>
-      <nav className="settings-sidebar__items" aria-label="Settings navigation">
+    <Sidebar label="Settings" className="studio-settings-sidebar" background="transparent" width="100%" padding={8} itemGap={4} iconSize={16} border={false}>
+      <SidebarHeader keepVisible>
+        <SidebarItem icon={<ArrowLeft />} onClick={onBack}>Back to app</SidebarItem>
+        <SidebarBrand icon={<Settings2 />}>Settings</SidebarBrand>
+      </SidebarHeader>
+      <SidebarContent aria-label="Settings navigation">
         {sections.map((section) => (
-          <button
+          <SidebarItem
             key={section.id}
-            type="button"
-            className={selected === section.id ? "settings-sidebar__item is-active" : "settings-sidebar__item"}
-            aria-current={selected === section.id ? "page" : undefined}
+            active={selected === section.id}
+            description={section.description}
             onClick={() => onSelect(section.id)}
           >
-            <strong>{section.title}</strong>
-            <span>{section.description}</span>
-          </button>
+            {section.title}
+          </SidebarItem>
         ))}
-      </nav>
-    </aside>
+      </SidebarContent>
+    </Sidebar>
   );
 }

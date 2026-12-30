@@ -5,6 +5,13 @@ import {
   Server,
   Settings,
 } from "lucide-react";
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarItem,
+} from "../components/ui/components/sidebar/Sidebar";
 
 export type ActivePage = "server" | "models" | "modelSearch" | "downloads" | "settings";
 
@@ -39,42 +46,51 @@ const items = [
 
 export function NavigationPanel({ activePage, onPageChange, activeDownloadCount }: Props) {
   return (
-    <nav className="navigation-panel" aria-label="TideStudio navigation">
-      <div className="navigation-section">
-        <p className="navigation-label">Workspace</p>
-
-        <div className="navigation-list">
+    <Sidebar
+      className="studio-navigation"
+      label="TideStudio navigation"
+      width="100%"
+      size="md"
+      padding={8}
+      itemGap={3}
+      iconSize={17}
+      tileSize={34}
+      itemRadius={6}
+      background="var(--color-sidebar)"
+      border={false}
+    >
+      <SidebarContent aria-label="Workspace navigation">
+        <SidebarGroup label="Workspace">
           {items.map((item) => {
             const Icon = item.icon;
             const isActive = item.id === activePage;
 
             return (
-              <button
-                className={isActive ? "navigation-item is-active" : "navigation-item"}
-                type="button"
-                key={item.label}
-                aria-current={isActive ? "page" : undefined}
+              <SidebarItem
+                key={item.id}
+                active={isActive}
+                icon={<Icon strokeWidth={1.75} />}
+                badge={
+                  item.id === "downloads" && activeDownloadCount > 0
+                    ? activeDownloadCount
+                    : undefined
+                }
                 onClick={() => onPageChange(item.id)}
               >
-                <Icon size={17} strokeWidth={2} aria-hidden="true" />
-                <span className="navigation-item__label">{item.label}</span>
-                {item.id === "downloads" && activeDownloadCount > 0 ? (
-                  <span className="navigation-download-badge">{activeDownloadCount}</span>
-                ) : null}
-              </button>
+                {item.label}
+              </SidebarItem>
             );
           })}
-        </div>
-      </div>
-      <div className="navigation-spacer" />
-      <button
-        className="navigation-item navigation-settings-button"
-        type="button"
-        onClick={() => onPageChange("settings")}
-      >
-        <Settings size={17} strokeWidth={2} aria-hidden="true" />
-        <span className="navigation-item__label">Settings</span>
-      </button>
-    </nav>
+        </SidebarGroup>
+      </SidebarContent>
+      <SidebarFooter>
+        <SidebarItem
+          icon={<Settings strokeWidth={1.75} />}
+          onClick={() => onPageChange("settings")}
+        >
+          Settings
+        </SidebarItem>
+      </SidebarFooter>
+    </Sidebar>
   );
 }

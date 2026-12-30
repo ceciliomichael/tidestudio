@@ -9,6 +9,9 @@ import {
   Square,
 } from "lucide-react";
 import { useState } from "react";
+import { Card } from "../../components/ui/components/card/Card";
+import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
+import { Badge } from "../../components/ui/components/badge/Badge";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import type {
@@ -172,16 +175,16 @@ export function ServerDashboard({
 
         <div className="running-model-stack">
           {runningServers.length === 0 && pendingModels.length === 0 ? (
-            <div className="server-empty-state">
-              No models are currently loaded.
-              {allModels.length > 0
-                ? " Use Load Model to start a local GGUF."
-                : " Download or add a GGUF model first."}
-            </div>
+            <EmptyState
+              className="server-empty-state"
+              size="compact"
+              title="No models are currently loaded."
+              description={allModels.length > 0 ? "Use Load Model to start a local GGUF." : "Download or add a GGUF model first."}
+            />
           ) : (
             <>
               {pendingModels.map((model) => (
-                <article
+                <Card variant="outline" role="article"
                   className="running-model-card running-model-card--pending"
                   key={`pending-${model.path}`}
                 >
@@ -198,23 +201,23 @@ export function ServerDashboard({
 
                   <div className="running-model-card__bottom">
                     <div className="running-model-card__identity-group">
-                      <span className="running-model-card__model-type">
+                      <Badge className="running-model-card__model-type">
                         {model.category}
-                      </span>
+                      </Badge>
                       <span className="running-model-card__model-name-badge">
                         <strong className="running-model-card__model-name">
                           {modelDisplayName(model.path)}
                         </strong>
                       </span>
                       {model.quantization && model.quantization !== "Unknown" ? (
-                        <span className="running-model-card__capability">
+                        <Badge className="running-model-card__capability">
                           {model.quantization}
-                        </span>
+                        </Badge>
                       ) : null}
                       {model.supportsMtp ? (
-                        <span className="running-model-card__capability">
+                        <Badge className="running-model-card__capability">
                           MTP
-                        </span>
+                        </Badge>
                       ) : null}
                       {model.supportsVision ? (
                         <span
@@ -252,7 +255,7 @@ export function ServerDashboard({
                       </Button>
                     </div>
                   </div>
-                </article>
+                </Card>
               ))}
 
               {runningServers.map((server) => {
@@ -267,7 +270,7 @@ export function ServerDashboard({
                 const supportsTools =
                   model?.supportsTools ?? server.supportsTools;
                 return (
-                <article
+                <Card variant="outline" role="article"
                   className={
                     selectedPort === server.port
                       ? "running-model-card is-selected"
@@ -285,7 +288,7 @@ export function ServerDashboard({
                     onSelectServer(server.port);
                   }}
                 >
-                  <button
+                  <Button variant="ghost"
                     className="running-model-card__top"
                     type="button"
                     onClick={() => onSelectServer(server.port)}
@@ -304,14 +307,14 @@ export function ServerDashboard({
                       strokeWidth={2}
                       aria-hidden="true"
                     />
-                  </button>
+                  </Button>
 
                   <div className="running-model-card__bottom">
                     <div className="running-model-card__identity-group">
-                      <span className="running-model-card__model-type">
+                      <Badge className="running-model-card__model-type">
                         {model?.category ?? server.modelCategory}
-                      </span>
-                      <button
+                      </Badge>
+                      <Button variant="ghost"
                         className="running-model-card__model-name-badge"
                         type="button"
                         onClick={() => onSelectServer(server.port)}
@@ -319,11 +322,11 @@ export function ServerDashboard({
                         <strong className="running-model-card__model-name">
                           {modelName}
                         </strong>
-                      </button>
+                      </Button>
                       {quantization && quantization !== "Unknown" ? (
-                        <span className="running-model-card__capability">
+                        <Badge className="running-model-card__capability">
                           {quantization}
-                        </span>
+                        </Badge>
                       ) : null}
                       {server.runtimeFallback ? (
                         <span
@@ -335,9 +338,9 @@ export function ServerDashboard({
                         </span>
                       ) : null}
                       {supportsMtp ? (
-                        <span className="running-model-card__capability">
+                        <Badge className="running-model-card__capability">
                           MTP
-                        </span>
+                        </Badge>
                       ) : null}
                       {supportsVision ? (
                         <span
@@ -393,7 +396,7 @@ export function ServerDashboard({
                       </Button>
                     </div>
                   </div>
-                </article>
+                </Card>
                 );
               })}
             </>

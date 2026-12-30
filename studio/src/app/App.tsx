@@ -1,3 +1,4 @@
+import { Alert } from "../components/ui/components/alert/Alert";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DownloadActivityPage } from "../features/downloads/DownloadActivityPage";
@@ -1256,7 +1257,7 @@ export function App({ initialPanelPreferences }: AppProps) {
 
   return (
     <main className="app-shell">
-      {error ? <div className="error-banner">{error}</div> : null}
+      {error ? <Alert className="studio-error-banner" title={error} tone="danger" /> : null}
 
       <ResizableWorkspace
         initialPanelPreferences={initialPanelPreferences}
