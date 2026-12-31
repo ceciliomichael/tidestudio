@@ -62,24 +62,14 @@ function formatMemory(bytes: number | null) {
 }
 
 function WorkerMemory({ server }: { server: ServerStatus | null }) {
-  const ram = server ? formatMemory(server.memoryBytes) : "Starting";
   const vram = server ? formatMemory(server.vramBytes) : "Starting";
-  const shared = server ? formatMemory(server.sharedGpuBytes) : "N/A";
   return (
-    <div className="running-model-card__memory-group">
-      <Tooltip content="Process RAM working set (resident memory, including shared or mapped pages)">
-        <span className="running-model-card__memory" role="group" aria-label={`RAM: ${ram}`}>
-          <span>RAM</span>
-          <strong>{ram}</strong>
-        </span>
-      </Tooltip>
-      <Tooltip content={`Dedicated GPU memory. Shared GPU memory: ${shared} (system memory, not VRAM).`}>
-        <span className="running-model-card__memory" role="group" aria-label={`VRAM: ${vram}; shared GPU memory: ${shared}`}>
-          <span>VRAM</span>
-          <strong>{vram}</strong>
-        </span>
-      </Tooltip>
-    </div>
+    <Tooltip content="Dedicated GPU memory used by the model worker.">
+      <span className="running-model-card__memory" role="group" aria-label={`VRAM: ${vram}`}>
+        <span>VRAM</span>
+        <strong>{vram}</strong>
+      </span>
+    </Tooltip>
   );
 }
 

@@ -76,9 +76,9 @@ describe("Server UI", () => {
     expect(html).toContain("running-model-card is-selected");
     expect(html.match(/role="article"/g)).toHaveLength(1);
     expect(html).toContain(">Loading<");
-    expect(html).toContain("1.0 KB");
-    expect(html).toContain('aria-label="RAM: 1.0 KB"');
-    expect(html).toContain('aria-label="VRAM: 0 B; shared GPU memory: 2.0 KB"');
+    expect(html).not.toContain("1.0 KB");
+    expect(html).not.toContain('aria-label="RAM:');
+    expect(html).toContain('aria-label="VRAM: 0 B"');
     expect(html.match(/<button[^>]+running-model-card__stop[^>]*>/)?.[0]).not.toContain("disabled");
     const unknown = renderToStaticMarkup(createElement(ServerDashboard, {
       servers: [{ ...worker, memoryBytes: null, vramBytes: null, sharedGpuBytes: null }],
@@ -88,8 +88,8 @@ describe("Server UI", () => {
       onSelectServer: vi.fn(), onStop: vi.fn(), onLoadModel: vi.fn(),
       onServerSettingsChange: vi.fn(),
     }));
-    expect(unknown).toContain('aria-label="RAM: N/A"');
-    expect(unknown).toContain('aria-label="VRAM: N/A; shared GPU memory: N/A"');
+    expect(unknown).not.toContain('aria-label="RAM:');
+    expect(unknown).toContain('aria-label="VRAM: N/A"');
   });
 
   it("retains server port limits and disabled JIT options", () => {

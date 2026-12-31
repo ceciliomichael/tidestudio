@@ -66,16 +66,20 @@
   border-radius: 0;
 }
 
-.running-model-card__memory-group {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.running-model-card__memory-group .running-model-card__memory {
-  gap: 5px;
-  padding-inline: 7px;
+.running-model-card__actions .running-model-card__memory,
+:root[data-theme="dark"] .running-model-card__actions .running-model-card__memory {
+  gap: 7px;
+  padding-inline: 0;
+  border: 0;
+  background: transparent;
   white-space: nowrap;
+}
+.running-model-card__actions .running-model-card__memory strong {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: var(--color-surface);
+  font-weight: 540;
   font-variant-numeric: tabular-nums;
 }
 .running-model-card__bottom {

@@ -2,7 +2,7 @@
 
 ## Pre-load memory presentation
 
-Keep the single-row Estimated Memory Usage card compact. Use GPU and Total for a native planned estimate, GPU and Combined for partial weights/cache estimates, and a compact badge to distinguish Planned, Weights + KV, Weights only, Metadata estimate, Estimating, or Unavailable. Explain limitations in a tooltip, not a breakdown grid. Pending requests use a dash; unsupported estimates use N/A, never fabricated zero. Live worker cards display RAM and VRAM separately, with shared GPU system memory in the VRAM tooltip.
+Keep the single-row Estimated Memory Usage card compact. Use GPU and Total for a native planned estimate, GPU and Combined for partial weights/cache estimates, and a compact badge to distinguish Planned, Weights + KV, Weights only, Metadata estimate, Estimating, or Unavailable. Explain limitations in a tooltip, not a breakdown grid. Pending requests use a dash; unsupported estimates use N/A, never fabricated zero. Live worker cards display only dedicated VRAM, using the compact label and bordered value style of the load estimate. RAM and shared GPU memory are not displayed.
 
 ## SoftSurfaceUI foundation
 
