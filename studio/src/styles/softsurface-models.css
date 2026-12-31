@@ -110,3 +110,16 @@
 .studio-models-table th:nth-child(5) { width: 86px; }
 .studio-models-table th:nth-child(7) { width: 82px; }
 .studio-models-table th:nth-child(1) { width: auto; }
+
+/* Inline inspector dropdowns must give the label its natural width before
+   filling the remaining space. The shared dropdown's 100% width otherwise
+   shrinks the label, even splitting short words such as Mode. */
+.studio-model-inspector .inspector-control-row:has(> .studio-select-dropdown) > span:first-child {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.studio-model-inspector .inspector-control-row > .studio-select-dropdown {
+  flex: 1 1 0;
+  min-width: 0;
+  width: 0;
+}
