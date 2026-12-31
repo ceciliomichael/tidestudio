@@ -65,3 +65,26 @@
   justify-content: space-between;
   border-radius: 0;
 }
+
+.running-model-card__memory-group {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.running-model-card__memory-group .running-model-card__memory {
+  gap: 5px;
+  padding-inline: 7px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.running-model-card__bottom {
+  flex-wrap: wrap;
+}
+.running-model-card__bottom > .running-model-card__identity-group {
+  flex: 1 1 160px;
+}
+.running-model-card__bottom > .running-model-card__actions {
+  margin-inline-start: auto;
+  max-width: 100%;
+}

@@ -4,7 +4,7 @@ use crate::{
         config::{InferenceDefaults, ServerConfig},
         gateway::GatewayConfig,
         models::model_id,
-        servers::{ServerLifecycle, ServerStatus},
+        servers::{ServerLifecycle, ServerStatus, populate_live_memory},
     },
 };
 use serde::Serialize;
@@ -459,10 +459,21 @@ pub async fn update_server_inference(
 }
 
 #[tauri::command]
+pub async fn estimate_model_load_memory(
+    config: ServerConfig,
+) -> Result<crate::core::backends::llama_cpp::RuntimeMemoryEstimate, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::core::backends::llama_cpp::estimate_runtime_memory(config)
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn list_servers(app: tauri::AppHandle) -> Result<Vec<ServerStatus>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let statuses = {
+        let mut statuses = {
             let mut servers = state.servers.lock().map_err(|_| "server lock poisoned")?;
             servers.list()?
         };
@@ -475,6 +486,7 @@ pub async fn list_servers(app: tauri::AppHandle) -> Result<Vec<ServerStatus>, St
                 }
             }
         }
+        populate_live_memory(&mut statuses, &state.servers)?;
         Ok(statuses)
     })
     .await
@@ -488,8 +500,14 @@ pub async fn server_status(
 ) -> Result<Option<ServerStatus>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<AppState>();
-        let mut servers = state.servers.lock().map_err(|_| "server lock poisoned")?;
-        servers.status(port)
+        let mut status = {
+            let mut servers = state.servers.lock().map_err(|_| "server lock poisoned")?;
+            servers.status(port)?
+        };
+        if let Some(status) = &mut status {
+            populate_live_memory(std::slice::from_mut(status), &state.servers)?;
+        }
+        Ok(status)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -584,7 +602,10 @@ mod tests {
             supports_tools: false,
             port,
             pid: std::process::id(),
-            memory_bytes: 0,
+            memory_bytes: None,
+            vram_bytes: None,
+            shared_gpu_bytes: None,
+            worker_generation: 0,
             running: true,
             state: ServerLifecycle::Loading,
         };

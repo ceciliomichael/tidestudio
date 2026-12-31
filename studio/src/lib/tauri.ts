@@ -71,6 +71,19 @@ export type ServerConfig = ModelConfig & {
   supportsTools: boolean;
 };
 
+export type RuntimeMemoryEstimate = {
+  runtimeId: string | null;
+  effectiveGpuLayers: number | null;
+  effectiveFlashAttention?: boolean | null;
+  gpuBytes: number | null;
+  totalBytes: number | null;
+  status: "estimated" | "partial" | "metadata" | "unavailable";
+  detail: string;
+};
+
+export const estimateModelLoadMemory = (config: ServerConfig) =>
+  invoke<RuntimeMemoryEstimate>("estimate_model_load_memory", { config });
+
 export type ServerStatus = {
   backend: string;
   runtimeId: string;
@@ -85,7 +98,12 @@ export type ServerStatus = {
   supportsTools: boolean;
   port: number;
   pid: number;
-  memoryBytes: number;
+  /** Live process working-set memory, not a pre-load estimate. */
+  memoryBytes: number | null;
+  /** Dedicated WDDM GPU allocation for this process across adapters. */
+  vramBytes: number | null;
+  /** Shared GPU system-memory allocation; not dedicated VRAM. */
+  sharedGpuBytes: number | null;
   running: boolean;
   state: "loading" | "ready";
 };

@@ -14,11 +14,13 @@ import type {
   SpeculativeMode,
 } from "../../lib/config";
 import {
-  estimateModelMemory,
+  presentRuntimeModelMemory,
   formatMemoryBytes,
   gpuLayerMaximum,
   normalizedGpuLayers,
 } from "../models/modelMemory";
+import { useRuntimeMemoryEstimate } from "./useRuntimeMemoryEstimate";
+import { buildServerConfig } from "./serverLaunchConfig";
 import { compatibleDraftModels, mtpCompanionModels, type CatalogModel } from "../models/types";
 
 type Props = {
@@ -209,14 +211,6 @@ export function LoadModelSettingsPage({
       badge: candidate.category === "Drafter" ? "Drafter" : candidate.quantization,
     })),
   ];
-  const selectedDraftModel = draftCandidates.find(
-    (candidate) => candidate.path === config.draftModelPath,
-  );
-  const memoryEstimate = estimateModelMemory(model, {
-    ...config,
-    gpuLayers: displayedGpuLayers,
-  }, selectedDraftModel);
-
   function update(patch: Partial<ModelConfig>) {
     onChange({ ...config, ...patch });
   }
@@ -272,6 +266,16 @@ export function LoadModelSettingsPage({
       (speculativeMode === "draft" || (speculativeMode === "mtp" && Boolean(config.draftModelPath))) &&
       !selectedDraftIsAvailable);
 
+  const memoryEstimate = useRuntimeMemoryEstimate(
+    buildServerConfig(model, config),
+    !invalid && !isReranker,
+  );
+  const memory = presentRuntimeModelMemory(
+    model, config, memoryEstimate,
+    draftCandidates.find((candidate) => candidate.path === config.draftModelPath),
+  );
+  const memoryValue = (bytes: number | null) => memoryEstimate ? formatMemoryBytes(bytes) : "\u2014";
+
   return (
     <>
       <div
@@ -286,14 +290,14 @@ export function LoadModelSettingsPage({
         <Card variant="outline" className="load-model-settings__memory-card">
           <div className="load-model-settings__memory-title">
             <strong>Estimated Memory Usage</strong>
-            <Badge>Beta</Badge>
+            <Badge title={memory.detail}>{memory.label}</Badge>
           </div>
-          <div className="load-model-settings__memory-values">
+          <div className="load-model-settings__memory-values" title={memory.detail} aria-label={memory.detail}>
             <span>
-              GPU <strong>{formatMemoryBytes(memoryEstimate.gpuBytes)}</strong>
+              GPU <strong>{memoryValue(memory.gpuBytes)}</strong>
             </span>
             <span>
-              Total <strong>{formatMemoryBytes(memoryEstimate.modelAndKvBytes)}</strong>
+              {memory.totalLabel} <strong>{memoryValue(memory.totalBytes)}</strong>
             </span>
           </div>
         </Card>

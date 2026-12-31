@@ -7,7 +7,7 @@ const studioDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const sourceRoot = join(studioDir, "runtime");
 const stagingRoot = join(studioDir, "src-tauri", "release-runtime");
 
-const requiredLlamaFiles = [
+export const requiredLlamaFiles = [
   "llama-server.exe",
   "llama-server-impl.dll",
   "llama.dll",
@@ -38,6 +38,17 @@ async function requireExecutable(path) {
   }
 }
 
+const optionalPlannerFiles = ["llama-fit-params.exe", "llama-fit-params-impl.dll"];
+
+export function selectStagedLlamaFiles(files) {
+  const hasPlanner = optionalPlannerFiles.every((file) => files.includes(file));
+  return files.filter((file) =>
+    optionalPlannerFiles.includes(file)
+      ? hasPlanner
+      : file.endsWith(".dll") || file === "llama-server.exe" || file.startsWith("LICENSE"),
+  );
+}
+
 async function main() {
   if (process.platform !== "win32" || process.arch !== "x64") {
     throw new Error("TideStudio's packaged runtime currently supports Windows x64 only.");
@@ -56,10 +67,15 @@ async function main() {
   await requireExecutable(join(llamaDir, "llama-server.exe"));
   await requireExecutable(gatewayExe);
 
-  const llamaFiles = availableFiles.filter(
-    (file) => file.endsWith(".dll") || file === "llama-server.exe"
-      || file.startsWith("LICENSE"),
-  );
+  let llamaFiles = selectStagedLlamaFiles(availableFiles);
+  if (optionalPlannerFiles.every((file) => llamaFiles.includes(file))) {
+    try {
+      for (const file of optionalPlannerFiles) await requireExecutable(join(llamaDir, file));
+    } catch {
+      // An older or unsupported runtime remains usable without the planner.
+      llamaFiles = llamaFiles.filter((file) => !optionalPlannerFiles.includes(file));
+    }
+  }
 
   await rm(stagingRoot, { recursive: true, force: true });
   await mkdir(join(stagingRoot, "llama.cpp"), { recursive: true });
@@ -79,4 +95,6 @@ async function main() {
   );
 }
 
-await main();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

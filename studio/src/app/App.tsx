@@ -1,3 +1,4 @@
+import { buildServerConfig } from "../features/server/serverLaunchConfig";
 import { Alert } from "../components/ui/components/alert/Alert";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -18,6 +19,7 @@ import { ModelLibrary } from "../features/models/ModelLibrary";
 import { ModelInspector } from "../features/models/ModelInspector";
 import { sameModelPath, type CatalogModel } from "../features/models/types";
 import { ServerDashboard } from "../features/server/ServerDashboard";
+import { createServerRefreshQueue } from "../features/server/serverRefreshQueue";
 import {
   createDefaultModelConfig,
   createDefaultServerSettings,
@@ -56,7 +58,6 @@ import {
   updateServerInference,
   type ModelInfo,
   type ModelsDirectoryInfo,
-  type ServerConfig,
   type ServerStartFailure,
   type ServerStatus,
   type CompletedDownloadRecord,
@@ -277,6 +278,24 @@ export function App({ initialPanelPreferences }: AppProps) {
   const [lastDownloadedModel, setLastDownloadedModel] =
     useState<DownloadedModel | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [serverRefreshQueue] = useState(() =>
+    createServerRefreshQueue(
+      listServers,
+      (nextServers) => {
+        setServers(nextServers);
+        setSelectedServerPort((current) => {
+          if (
+            current !== null &&
+            nextServers.some((server) => server.port === current && server.running)
+          ) {
+            return current;
+          }
+          return nextServers.find((server) => server.running)?.port ?? null;
+        });
+      },
+      (cause) => setError(String(cause)),
+    ),
+  );
 
   const selectedCatalogModel = useMemo(
     () =>
@@ -481,7 +500,7 @@ export function App({ initialPanelPreferences }: AppProps) {
 
   useEffect(() => {
     const timer = window.setInterval(() => {
-      void refreshServers();
+      void refreshServers(true);
       void gatewayStatus().then(setGatewayRunning).catch(() => setGatewayRunning(false));
     }, 1000);
 
@@ -589,6 +608,7 @@ export function App({ initialPanelPreferences }: AppProps) {
 
     void listen<ServerStatus>("server-status-changed", (event) => {
       const status = event.payload;
+      serverRefreshQueue.invalidate();
       setServers((current) => {
         const exists = current.some((server) => server.port === status.port);
         return exists
@@ -603,6 +623,7 @@ export function App({ initialPanelPreferences }: AppProps) {
 
     void listen<ServerStartFailure>("server-start-failed", (event) => {
       const failure = event.payload;
+      serverRefreshQueue.invalidate();
       setPendingModelPaths((current) =>
         current.filter((path) => path !== failure.modelPath),
       );
@@ -782,26 +803,8 @@ export function App({ initialPanelPreferences }: AppProps) {
     }
   }
 
-  async function refreshServers() {
-    try {
-      const nextServers = await listServers();
-
-      setServers(nextServers);
-      setSelectedServerPort((current) => {
-        if (
-          current !== null &&
-          nextServers.some(
-            (server) => server.port === current && server.running,
-          )
-        ) {
-          return current;
-        }
-
-        return nextServers.find((server) => server.running)?.port ?? null;
-      });
-    } catch (cause) {
-      setError(String(cause));
-    }
+  function refreshServers(poll = false) {
+    return serverRefreshQueue.refresh(poll);
   }
 
   async function refreshLogs(port: number) {
@@ -936,29 +939,7 @@ export function App({ initialPanelPreferences }: AppProps) {
       return;
     }
 
-    const config: ServerConfig = {
-      modelPath: model.path,
-      modelName: model.name,
-      modelCategory: model.category,
-      quantization: model.quantization,
-      supportsReasoning: model.supportsReasoning,
-      supportsThinkingToggle: model.supportsThinkingToggle,
-      supportsReasoningEffort: model.supportsReasoningEffort,
-      supportsReasoningPreserve: model.supportsReasoningPreserve,
-      supportsMtp: model.supportsMtp,
-      supportsVision: model.supportsVision,
-      supportsTools: model.supportsTools,
-      ...modelConfig,
-      runtimeId: "auto",
-      speculativeMode:
-        model.category === "LLM" ? modelConfig.speculativeMode : "none",
-      chatTemplate:
-        model.category !== "LLM" ||
-        !modelConfig.chatTemplate.trim() ||
-        modelConfig.chatTemplate === model.chatTemplate
-          ? ""
-          : modelConfig.chatTemplate,
-    };
+    const config = buildServerConfig(model, modelConfig);
 
     setCatalogConfigs((current) => ({ ...current, [model.path]: modelConfig }));
     setPendingModelPaths((current) =>
@@ -969,6 +950,7 @@ export function App({ initialPanelPreferences }: AppProps) {
     try {
       await persistModelConfig(model.path, modelConfig);
       const status = await startServer(config);
+      serverRefreshQueue.invalidate();
       setPendingModelPaths((current) =>
         current.filter((path) => path !== model.path),
       );
@@ -994,7 +976,11 @@ export function App({ initialPanelPreferences }: AppProps) {
 
   async function handleStop(port: number) {
     try {
-      await stopServer(port);
+      const stopped = await stopServer(port);
+      serverRefreshQueue.invalidate();
+      setServers((current) => current.filter((server) =>
+        server.port !== stopped.port || server.pid !== stopped.pid,
+      ));
       setLogs([]);
       setError(null);
       await refreshServers();

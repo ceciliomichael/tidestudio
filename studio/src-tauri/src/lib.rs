@@ -103,6 +103,7 @@ pub fn run() {
             commands::preferences::clear_completed_downloads,
             commands::window::set_native_caption_color,
             commands::server::start_server,
+            commands::server::estimate_model_load_memory,
             commands::server::stop_server,
             commands::server::update_server_inference,
             commands::server::list_servers,

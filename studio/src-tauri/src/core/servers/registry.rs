@@ -4,7 +4,6 @@ use crate::core::{
 };
 use serde::Serialize;
 use std::collections::HashMap;
-use sysinfo::{Pid, ProcessesToUpdate, System};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -29,22 +28,17 @@ pub struct ServerStatus {
     pub supports_tools: bool,
     pub port: u16,
     pub pid: u32,
-    pub memory_bytes: u64,
+    pub memory_bytes: Option<u64>,
+    pub vram_bytes: Option<u64>,
+    pub shared_gpu_bytes: Option<u64>,
+    #[serde(skip)]
+    pub(crate) worker_generation: u64,
     pub running: bool,
     pub state: ServerLifecycle,
 }
 
-fn process_memory_bytes(pid: u32) -> u64 {
-    let pid = Pid::from_u32(pid);
-    let mut system = System::new();
-    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-    system
-        .process(pid)
-        .map(|process| process.memory())
-        .unwrap_or(0)
-}
-
 struct RegisteredServer {
+    generation: u64,
     jit: bool,
     backend: String,
     runtime_id: String,
@@ -65,6 +59,7 @@ struct RegisteredServer {
 pub struct ServerRegistry {
     backend: Box<dyn InferenceBackend>,
     servers: HashMap<u16, RegisteredServer>,
+    next_generation: u64,
 }
 
 impl ServerRegistry {
@@ -72,6 +67,7 @@ impl ServerRegistry {
         Self {
             backend,
             servers: HashMap::new(),
+            next_generation: 0,
         }
     }
 
@@ -107,6 +103,8 @@ impl ServerRegistry {
         let inference_defaults = InferenceDefaults::from(&config);
         let port = config.port;
         let instance = self.backend.start(&config)?;
+        let generation = self.next_generation;
+        self.next_generation = self.next_generation.wrapping_add(1);
         let runtime_id = instance.runtime_id().to_string();
         let runtime_fallback = instance.runtime_fallback().map(str::to_string);
         let status = ServerStatus {
@@ -123,7 +121,10 @@ impl ServerRegistry {
             supports_tools,
             port,
             pid: instance.pid(),
-            memory_bytes: 0,
+            memory_bytes: None,
+            vram_bytes: None,
+            shared_gpu_bytes: None,
+            worker_generation: generation,
             running: true,
             state: ServerLifecycle::Loading,
         };
@@ -131,6 +132,7 @@ impl ServerRegistry {
         self.servers.insert(
             port,
             RegisteredServer {
+                generation,
                 jit,
                 backend,
                 runtime_id,
@@ -238,7 +240,10 @@ impl ServerRegistry {
             supports_tools: server.supports_tools,
             port,
             pid,
-            memory_bytes: process_memory_bytes(pid),
+            memory_bytes: None,
+            vram_bytes: None,
+            shared_gpu_bytes: None,
+            worker_generation: server.generation,
             running: false,
             state: server.state,
         })
@@ -292,6 +297,15 @@ impl ServerRegistry {
             .unwrap_or_default()
     }
 
+    /// Revalidate the exact managed worker after sampling outside the mutex.
+    pub(super) fn still_running(&mut self, status: &ServerStatus) -> bool {
+        self.servers.get_mut(&status.port).is_some_and(|server| {
+            server.generation == status.worker_generation
+                && server.instance.pid() == status.pid
+                && server.instance.is_running().unwrap_or(false)
+        })
+    }
+
     fn status_for(port: u16, server: &mut RegisteredServer) -> Result<ServerStatus, String> {
         let pid = server.instance.pid();
         let running = server.instance.is_running()?;
@@ -309,11 +323,10 @@ impl ServerRegistry {
             supports_tools: server.supports_tools,
             port,
             pid,
-            memory_bytes: if server.state == ServerLifecycle::Ready && running {
-                process_memory_bytes(pid)
-            } else {
-                0
-            },
+            memory_bytes: None,
+            vram_bytes: None,
+            shared_gpu_bytes: None,
+            worker_generation: server.generation,
             running,
             state: server.state,
         })
@@ -454,6 +467,31 @@ mod tests {
         assert_eq!(ready.model_category, "DECISION");
         assert_eq!(ready.quantization, "F16");
         assert!(ready.supports_tools);
+    }
+
+    #[test]
+    fn does_not_attach_memory_to_a_replaced_worker_even_if_pid_matches() {
+        use crate::core::servers::populate_live_memory;
+        use std::sync::Mutex;
+
+        let mut registry = ServerRegistry::new(Box::new(MockBackend));
+        let previous = registry.spawn(config()).unwrap();
+        assert!(registry.still_running(&previous));
+        registry.stop(previous.port).unwrap();
+        let replacement = registry.spawn(config()).unwrap();
+        assert_eq!(previous.pid, replacement.pid);
+        assert!(!registry.still_running(&previous));
+        assert!(registry.still_running(&replacement));
+        // The same population path used by list_servers/server_status must
+        // reject the older registration even when the OS PID appears equal.
+        let mut statuses = [previous, replacement];
+        populate_live_memory(&mut statuses, &Mutex::new(registry)).unwrap();
+        assert!(!statuses[0].running);
+        assert!(statuses[1].running);
+        assert_eq!(statuses[0].memory_bytes, None);
+        assert_eq!(statuses[0].vram_bytes, None);
+        assert_eq!(statuses[0].shared_gpu_bytes, None);
+        assert!(statuses[1].memory_bytes.is_some_and(|bytes| bytes > 0));
     }
 
     struct CountingBackend(Arc<AtomicUsize>);

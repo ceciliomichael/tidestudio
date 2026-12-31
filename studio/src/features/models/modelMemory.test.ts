@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDefaultModelConfig } from "../../lib/config";
-import { estimateModelMemory, formatMemoryBytes } from "./modelMemory";
+import { estimateModelMemory, formatMemoryBytes, presentRuntimeModelMemory } from "./modelMemory";
 import type { CatalogModel } from "./types";
 
 const GiB = 1024 ** 3;
@@ -340,5 +340,62 @@ describe("model memory estimates", () => {
 
   it("shows a readable unit for known bytes", () => {
     expect(formatMemoryBytes(GiB)).toBe("1.00 GiB");
+  });
+});
+
+describe("runtime planner presentation", () => {
+  const model = makeModel();
+  const config = { ...createDefaultModelConfig(), gpuLayers: 2, contextSize: 256 };
+  const runtime = { runtimeId: "llama-cuda", effectiveGpuLayers: 2, effectiveFlashAttention: true, detail: "Fixture" };
+  it("does not add metadata to an actual plan", () => {
+    const actual = presentRuntimeModelMemory(model, config, {
+      ...runtime, status: "estimated", gpuBytes: 341, totalBytes: 842,
+    });
+    expect(actual).toMatchObject({ gpuBytes: 341, totalBytes: 842, label: "Planned", totalLabel: "Total" });
+  });
+  it("adds only supported metadata KV to partial weights", () => {
+    const kv = estimateModelMemory(model, config);
+    const partial = presentRuntimeModelMemory(model, config, {
+      ...runtime, status: "partial", gpuBytes: 341, totalBytes: 842,
+    });
+    expect(partial).toMatchObject({
+      gpuBytes: 341 + kv.gpuKvBytes!, totalBytes: 842 + kv.gpuKvBytes! + kv.cpuKvBytes!,
+      label: "Weights + KV", totalLabel: "Combined",
+    });
+  });
+  it("honors actual CPU fallback and reports metadata rather than measured totals", () => {
+    const sample = presentRuntimeModelMemory(model, config, {
+      ...runtime, status: "metadata", effectiveGpuLayers: 0, effectiveFlashAttention: false,
+      gpuBytes: null, totalBytes: null,
+    });
+    expect(sample).toMatchObject({ gpuBytes: 0, label: "Metadata estimate", totalLabel: "Combined" });
+    expect(sample.totalBytes).toBeGreaterThan(0);
+  });
+  it("includes the validated ordinary draft companion while labelling the result partial", () => {
+    const draft = makeModel();
+    const settings = { ...config, speculativeMode: "draft" as const, draftModelPath: draft.path, draftGpuLayers: 0 };
+    const sample = presentRuntimeModelMemory(model, settings, {
+      ...runtime, status: "metadata", gpuBytes: null, totalBytes: null, detail: "Draft KV excluded.",
+    }, draft);
+    const expected = estimateModelMemory(model, settings, draft);
+    expect(sample).toMatchObject({
+      gpuBytes: expected.gpuBytes,
+      totalBytes: expected.modelAndKvBytes,
+      label: "Metadata estimate", totalLabel: "Combined",
+    });
+    expect(sample.detail).toContain("Draft KV excluded");
+    expect(presentRuntimeModelMemory(model, settings, {
+      ...runtime, status: "metadata", gpuBytes: null, totalBytes: null,
+    }).totalBytes).toBeNull();
+  });
+  it("does not fabricate an estimate for unsupported runtime or architecture", () => {
+    const partial = presentRuntimeModelMemory(makeModel({ architecture: "unknown" }), config, {
+      ...runtime, status: "partial", gpuBytes: 341, totalBytes: 842,
+    });
+    expect(partial).toMatchObject({ gpuBytes: 341, totalBytes: 842, label: "Weights only" });
+    const unavailable = presentRuntimeModelMemory(model, config, {
+      ...runtime, runtimeId: "prism-cuda", status: "unavailable", gpuBytes: null, totalBytes: null,
+    });
+    expect(unavailable).toMatchObject({ gpuBytes: null, totalBytes: null, label: "Unavailable" });
   });
 });

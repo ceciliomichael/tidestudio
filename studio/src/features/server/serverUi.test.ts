@@ -62,7 +62,8 @@ describe("Server UI", () => {
       modelPath: model.path, modelId: "test-worker", modelName: "test",
       modelCategory: "LLM", quantization: "Q4_K_M",
       supportsMtp: false, supportsVision: false, supportsTools: false,
-      port: 4501, pid: 100, memoryBytes: 1024, running: true, state: "loading",
+      port: 4501, pid: 100, memoryBytes: 1024, vramBytes: 0,
+      sharedGpuBytes: 2048, running: true, state: "loading",
     };
     const html = renderToStaticMarkup(createElement(ServerDashboard, {
       servers: [worker], pendingModelPaths: [model.path], logs: [], selectedPort: worker.port,
@@ -76,7 +77,19 @@ describe("Server UI", () => {
     expect(html.match(/role="article"/g)).toHaveLength(1);
     expect(html).toContain(">Loading<");
     expect(html).toContain("1.0 KB");
+    expect(html).toContain('aria-label="RAM: 1.0 KB"');
+    expect(html).toContain('aria-label="VRAM: 0 B; shared GPU memory: 2.0 KB"');
     expect(html.match(/<button[^>]+running-model-card__stop[^>]*>/)?.[0]).not.toContain("disabled");
+    const unknown = renderToStaticMarkup(createElement(ServerDashboard, {
+      servers: [{ ...worker, memoryBytes: null, vramBytes: null, sharedGpuBytes: null }],
+      pendingModelPaths: [], logs: [], selectedPort: worker.port,
+      allModels: [model], modelsReady: true, configs: {},
+      serverSettings: createDefaultServerSettings(), gatewayRunning: true,
+      onSelectServer: vi.fn(), onStop: vi.fn(), onLoadModel: vi.fn(),
+      onServerSettingsChange: vi.fn(),
+    }));
+    expect(unknown).toContain('aria-label="RAM: N/A"');
+    expect(unknown).toContain('aria-label="VRAM: N/A; shared GPU memory: N/A"');
   });
 
   it("retains server port limits and disabled JIT options", () => {

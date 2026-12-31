@@ -90,19 +90,7 @@ pub fn spawn_llama_server(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
-    if let Some(context_size) = config.context_size {
-        command.arg("--ctx-size").arg(context_size.to_string());
-    }
-
-    if let Some(gpu_layers) = config.gpu_layers {
-        command.arg("--gpu-layers").arg(gpu_layers.to_string());
-    }
-
-    add_load_tuning_args(&mut command, config);
-
-    if config.flash_attention {
-        command.arg("--flash-attn").arg("on");
-    }
+    add_base_load_args(&mut command, config);
 
     match config.model_category.as_str() {
         "LLM" => {
@@ -146,6 +134,19 @@ pub fn spawn_llama_server(
         runtime_id: runtime_id.to_string(),
         runtime_fallback,
     })
+}
+
+pub(super) fn add_base_load_args(command: &mut Command, config: &ServerConfig) {
+    if let Some(context_size) = config.context_size {
+        command.arg("--ctx-size").arg(context_size.to_string());
+    }
+    if let Some(gpu_layers) = config.gpu_layers {
+        command.arg("--gpu-layers").arg(gpu_layers.to_string());
+    }
+    add_load_tuning_args(command, config);
+    if config.flash_attention {
+        command.arg("--flash-attn").arg("on");
+    }
 }
 
 fn add_load_tuning_args(command: &mut Command, config: &ServerConfig) {

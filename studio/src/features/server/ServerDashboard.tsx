@@ -12,6 +12,7 @@ import { useState } from "react";
 import { Card } from "../../components/ui/components/card/Card";
 import { EmptyState } from "../../components/ui/components/empty-state/EmptyState";
 import { Badge } from "../../components/ui/components/badge/Badge";
+import { Tooltip } from "../../components/ui/components/tooltip/Tooltip";
 import { Button } from "../../components/ui/Button";
 import { IconButton } from "../../components/ui/IconButton";
 import type {
@@ -42,10 +43,11 @@ type Props = {
   onServerSettingsChange: (settings: ServerSettings) => void;
 };
 
-function formatMemory(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) {
-    return "Measuring…";
+function formatMemory(bytes: number | null) {
+  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) {
+    return "N/A";
   }
+  if (bytes === 0) return "0 B";
 
   const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
@@ -57,6 +59,28 @@ function formatMemory(bytes: number) {
   }
 
   return `${value.toFixed(unit >= 3 ? 2 : 1)} ${units[unit]}`;
+}
+
+function WorkerMemory({ server }: { server: ServerStatus | null }) {
+  const ram = server ? formatMemory(server.memoryBytes) : "Starting";
+  const vram = server ? formatMemory(server.vramBytes) : "Starting";
+  const shared = server ? formatMemory(server.sharedGpuBytes) : "N/A";
+  return (
+    <div className="running-model-card__memory-group">
+      <Tooltip content="Process RAM working set (resident memory, including shared or mapped pages)">
+        <span className="running-model-card__memory" role="group" aria-label={`RAM: ${ram}`}>
+          <span>RAM</span>
+          <strong>{ram}</strong>
+        </span>
+      </Tooltip>
+      <Tooltip content={`Dedicated GPU memory. Shared GPU memory: ${shared} (system memory, not VRAM).`}>
+        <span className="running-model-card__memory" role="group" aria-label={`VRAM: ${vram}; shared GPU memory: ${shared}`}>
+          <span>VRAM</span>
+          <strong>{vram}</strong>
+        </span>
+      </Tooltip>
+    </div>
+  );
 }
 
 export function ServerDashboard({
@@ -240,10 +264,7 @@ export function ServerDashboard({
                     </div>
 
                     <div className="running-model-card__actions">
-                      <span className="running-model-card__memory">
-                        <span>RAM</span>
-                        <strong>Starting…</strong>
-                      </span>
+                      <WorkerMemory server={null} />
                       <Button
                         className="running-model-card__stop"
                         variant="danger"
@@ -381,10 +402,7 @@ export function ServerDashboard({
                     </div>
 
                     <div className="running-model-card__actions">
-                      <span className="running-model-card__memory">
-                        <span>RAM</span>
-                        <strong>{formatMemory(server.memoryBytes)}</strong>
-                      </span>
+                      <WorkerMemory server={server} />
                       <Button
                         className="running-model-card__stop"
                         variant="danger"

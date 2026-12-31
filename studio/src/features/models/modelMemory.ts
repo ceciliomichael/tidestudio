@@ -1,4 +1,5 @@
 import type { ModelConfig } from "../../lib/config";
+import type { RuntimeMemoryEstimate } from "../../lib/tauri";
 import type { CatalogModel } from "./types";
 
 const GIB = 1024 ** 3;
@@ -353,4 +354,39 @@ export function estimateModelMemory(
 export function formatMemoryBytes(bytes: number | null): string {
   if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return "N/A";
   return `${(bytes / GIB).toFixed(2)} GiB`;
+}
+
+export function presentRuntimeModelMemory(model: CatalogModel, config: ModelConfig, memoryEstimate: RuntimeMemoryEstimate | null, draftModel?: CatalogModel) {
+  // The planner's auto-slot result intentionally contains only actual
+  // projected weights. For the reviewed stock runtime, retain the validated
+  // metadata KV estimate for automatic unified slots when available. Never
+  // imply that the omitted scratch buffers are part of this partial result.
+  const partial = memoryEstimate?.status === "partial";
+  const metadataOnly = memoryEstimate?.status === "metadata";
+  const localEstimate = (partial || metadataOnly) && memoryEstimate.runtimeId?.startsWith("llama-")
+    ? estimateModelMemory(model, {
+        ...config,
+        gpuLayers: memoryEstimate.effectiveGpuLayers,
+        flashAttention: memoryEstimate.effectiveFlashAttention ?? config.flashAttention,
+      }, draftModel)
+    : null;
+  const withCache = localEstimate?.gpuKvBytes != null && localEstimate.cpuKvBytes != null;
+  const gpuMetadataWeight = localEstimate?.gpuWeightsBytes ?? null;
+  const cpuMetadataWeight = localEstimate?.cpuWeightsBytes ?? null;
+  const gpuWeights = metadataOnly ? gpuMetadataWeight : memoryEstimate?.gpuBytes ?? null;
+  const combinedWeights = metadataOnly
+    ? (gpuMetadataWeight != null && cpuMetadataWeight != null ? gpuMetadataWeight + cpuMetadataWeight : null)
+    : memoryEstimate?.totalBytes ?? null;
+  const gpuBytes = gpuWeights == null ? null : gpuWeights + (withCache ? localEstimate.gpuKvBytes! : 0);
+  const totalBytes = combinedWeights == null ? null : combinedWeights + (withCache ? localEstimate.gpuKvBytes! + localEstimate.cpuKvBytes! : 0);
+  const memoryLabel = metadataOnly
+    ? (gpuBytes == null ? "Unavailable" : "Metadata estimate")
+    : partial ? (withCache ? "Weights + KV" : "Weights only")
+    : memoryEstimate?.status === "estimated" ? "Planned"
+    : memoryEstimate?.status === "unavailable" ? "Unavailable" : "Estimating";
+  const detail = metadataOnly
+    ? "Estimated " + (withCache ? "weights and KV" : "weights") + " from GGUF metadata only. Compute and process overhead excluded. " + memoryEstimate?.detail
+    : withCache ? "Runtime-projected weights plus estimated unified KV cache. Compute and process overhead excluded. Runtime: " + memoryEstimate?.runtimeId + "."
+    : memoryEstimate?.detail;
+  return { gpuBytes, totalBytes, label: memoryLabel, totalLabel: partial || metadataOnly ? "Combined" : "Total", detail };
 }
