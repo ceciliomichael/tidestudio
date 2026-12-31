@@ -4,6 +4,23 @@ All notable changes to TideStudio will be documented here.
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-31
+
+### Added
+
+- Unified TideStudio's interface with SoftSurfaceUI, retaining its compact layout across models, servers, downloads, settings and dialogs.
+- Added live worker RAM and GPU-memory telemetry. Loaded-model cards now show measured VRAM where the operating system provides it.
+- Added runtime-aware, no-allocation memory planning for supported llama.cpp and PrismML builds. Unsupported layouts continue to show clearly qualified metadata estimates instead of misleading totals.
+- Added native zoom keyboard shortcuts.
+
+### Changed
+
+- Development and Windows release builds now select the latest compatible upstream llama.cpp Windows x64 CUDA runtime, verify its release digests and reuse an exact validated cached build.
+- Improved model catalog tables, inspector controls, load-model dialogs, Markdown and rendering consistency.
+- Refined loaded-model cards and action hover states, removed decorative chevrons, and tightened model-inspector dropdown alignment.
+- Improved Windows runtime archive extraction without relying on PowerShell.
+
+
 ### Improved
 
 - Context Length now adjusts in one-token increments instead of snapping to predefined sizes; the GPU / Total estimate uses the selected value.

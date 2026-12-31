@@ -165,13 +165,16 @@ npm run release:windows
 ```
 
 The Windows release build checks the published llama.cpp GitHub releases and
-automatically downloads the newest release with both Windows x64 CUDA 13.4
-archives. If that exact runtime is already installed locally, it is reused.
+automatically selects the newest compatible release with a matching Windows
+x64 CUDA 13.x runtime pair, within the detected driver's supported CUDA
+version. Downloaded archives are verified against their published SHA-256
+digests. An exact, validated runtime already installed locally is reused.
 The new runtime is validated before replacing the existing one. A failed
 download or invalid runtime stops packaging rather than bundling stale files.
 This requires a working internet connection when checking for releases.
 
-Development startup continues to use the pinned llama.cpp runtime.
+Development startup uses the same latest-compatible selection. Close managed
+model workers before preparing a runtime.
 
 The NSIS installer is generated under:
 
