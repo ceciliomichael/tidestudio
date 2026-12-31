@@ -3890,7 +3890,7 @@ body {
 .main-panel {
   border-top: 1px solid var(--color-border-muted);
   border-left: 1px solid var(--color-border-muted);
-  border-radius: 0;
+  border-radius: var(--radius-md) 0 0 0;
   container-type: inline-size;
 }
 
