@@ -92,3 +92,7 @@
   margin-inline-start: auto;
   max-width: 100%;
 }
+
+.running-model-card__actions .running-model-card__stop:hover:not(:disabled) {
+  --button-background: color-mix(in srgb, var(--ss-red-bg), var(--ss-red) 16%);
+}
