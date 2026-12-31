@@ -1253,10 +1253,6 @@ h2 {
   background: var(--color-brand-soft-faint);
 }
 
-.running-model-card:not(.is-selected):hover {
-  background: var(--color-surface-muted);
-}
-
 .running-model-card__top {
   width: 100%;
   min-width: 0;
@@ -1611,11 +1607,6 @@ h2 {
   border-color: var(--loaded-card-border);
   background: #0f0f10;
   box-shadow: 0 5px 16px rgb(0 0 0 / 0.18);
-}
-
-:root[data-theme="dark"] .running-model-card:not(.is-selected):hover {
-  border-color: var(--loaded-card-border);
-  background: var(--color-sidebar);
 }
 
 :root[data-theme="dark"] .running-model-card.is-selected {
@@ -4494,10 +4485,6 @@ body {
 .running-model-card.is-selected {
   border-color: var(--color-brand-border);
   background: var(--color-brand-soft-faint);
-}
-
-.running-model-card:not(.is-selected):hover {
-  background: var(--color-surface-muted);
 }
 
 .running-model-card__state {
