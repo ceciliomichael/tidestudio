@@ -1820,6 +1820,9 @@ h2 {
 }
 
 .load-model-dialog__search input {
+  --ss-field-focus: transparent;
+  --ss-hover: transparent;
+  --ss-focus-surface: transparent;
   min-width: 0;
   min-height: 34px;
   flex: 1 1 auto;
