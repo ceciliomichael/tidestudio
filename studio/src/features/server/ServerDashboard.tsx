@@ -1,6 +1,5 @@
 import {
   Check,
-  ChevronRight,
   Copy,
   Eye,
   Hammer,
@@ -206,11 +205,6 @@ export function ServerDashboard({
                     <span className="running-model-card__state is-loading">
                       Loading
                     </span>
-                    <ChevronRight
-                      size={14}
-                      strokeWidth={2}
-                      aria-hidden="true"
-                    />
                   </div>
 
                   <div className="running-model-card__bottom">
@@ -313,11 +307,6 @@ export function ServerDashboard({
                     >
                       {server.state === "loading" ? "Loading" : "Ready"}
                     </span>
-                    <ChevronRight
-                      size={14}
-                      strokeWidth={2}
-                      aria-hidden="true"
-                    />
                   </Button>
 
                   <div className="running-model-card__bottom">
