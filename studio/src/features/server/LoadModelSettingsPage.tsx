@@ -273,8 +273,9 @@ export function LoadModelSettingsPage({
   const memory = presentRuntimeModelMemory(
     model, config, memoryEstimate,
     draftCandidates.find((candidate) => candidate.path === config.draftModelPath),
+    !invalid && !isReranker,
   );
-  const memoryValue = (bytes: number | null) => memoryEstimate ? formatMemoryBytes(bytes) : "\u2014";
+  const memoryValue = (bytes: number | null) => bytes == null && !memoryEstimate && memory.label === "Estimating" ? "\u2014" : formatMemoryBytes(bytes);
 
   return (
     <>

@@ -368,7 +368,7 @@ describe("runtime planner presentation", () => {
       ...runtime, status: "metadata", effectiveGpuLayers: 0, effectiveFlashAttention: false,
       gpuBytes: null, totalBytes: null,
     });
-    expect(sample).toMatchObject({ gpuBytes: 0, label: "Metadata estimate", totalLabel: "Combined" });
+    expect(sample).toMatchObject({ gpuBytes: 0, label: "Approximate", totalLabel: "Combined" });
     expect(sample.totalBytes).toBeGreaterThan(0);
   });
   it("includes the validated ordinary draft companion while labelling the result partial", () => {
@@ -381,14 +381,14 @@ describe("runtime planner presentation", () => {
     expect(sample).toMatchObject({
       gpuBytes: expected.gpuBytes,
       totalBytes: expected.modelAndKvBytes,
-      label: "Metadata estimate", totalLabel: "Combined",
+      label: "Approximate", totalLabel: "Combined",
     });
     expect(sample.detail).toContain("Draft KV excluded");
     expect(presentRuntimeModelMemory(model, settings, {
       ...runtime, status: "metadata", gpuBytes: null, totalBytes: null,
     }).totalBytes).toBeNull();
   });
-  it("does not fabricate an estimate for unsupported runtime or architecture", () => {
+  it("falls back to qualified metadata and does not invent missing allocations", () => {
     const partial = presentRuntimeModelMemory(makeModel({ architecture: "unknown" }), config, {
       ...runtime, status: "partial", gpuBytes: 341, totalBytes: 842,
     });
@@ -396,6 +396,14 @@ describe("runtime planner presentation", () => {
     const unavailable = presentRuntimeModelMemory(model, config, {
       ...runtime, runtimeId: "prism-cuda", status: "unavailable", gpuBytes: null, totalBytes: null,
     });
-    expect(unavailable).toMatchObject({ gpuBytes: null, totalBytes: null, label: "Unavailable" });
+    expect(unavailable).toMatchObject({ label: "Approximate", totalLabel: "Combined" });
+    expect(unavailable.gpuBytes).toBeGreaterThan(0);
+    expect(presentRuntimeModelMemory(makeModel({ memoryProfile: null }), config, null).gpuBytes).toBeNull();
+    const pending = presentRuntimeModelMemory(model, config, null);
+    expect(pending).toMatchObject({ label: "Approximate", totalLabel: "Combined" });
+    expect(pending.gpuBytes).toBeGreaterThan(0);
+    const mtp = presentRuntimeModelMemory(model, { ...config, speculativeMode: "mtp" }, { ...runtime, status: "unavailable", gpuBytes: null, totalBytes: null });
+    expect(mtp.gpuBytes).toBeGreaterThan(0);
+    expect(mtp.detail).toContain("Additional MTP");
   });
 });

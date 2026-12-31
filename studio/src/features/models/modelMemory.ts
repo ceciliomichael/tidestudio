@@ -71,10 +71,10 @@ function sum(values: number[]): number {
 
 type Placement = { cpu: number; gpu: number };
 
-function weightPlacement(model: CatalogModel, gpuLayers: number | null): Placement | null {
+function weightPlacement(model: CatalogModel, gpuLayers: number | null, includePredictor = false): Placement | null {
   const profile = model.memoryProfile;
   if (!profile || gpuLayers === null || profile.layerBytes.length === 0) return null;
-  const activeLayers = profile.activeLayerCount ?? profile.layerBytes.length;
+  const activeLayers = includePredictor ? profile.layerBytes.length : profile.activeLayerCount ?? profile.layerBytes.length;
   if (
     profile.layerBytes.length !== model.gpuLayerCount ||
     !Number.isSafeInteger(activeLayers) || activeLayers < 1 || activeLayers > profile.layerBytes.length ||
@@ -312,7 +312,9 @@ export function estimateModelMemory(
 ): ModelMemoryEstimate {
   const notes: string[] = [];
   const options = effectiveOptions(config);
-  const mainWeights = weightPlacement(model, options.gpuLayers);
+  const builtInMtp = config.speculativeMode === "mtp" && !config.draftModelPath;
+  const mainWeights = weightPlacement(model, options.gpuLayers, builtInMtp);
+  if (builtInMtp) notes.push("Includes stored predictor weights where present; additional MTP context and scratch are excluded.");
   if (!mainWeights) notes.push("Weight placement unavailable: incomplete GGUF tensor profile or automatic GPU offload.");
 
   const hasDraft = config.speculativeMode === "draft"
@@ -356,37 +358,45 @@ export function formatMemoryBytes(bytes: number | null): string {
   return `${(bytes / GIB).toFixed(2)} GiB`;
 }
 
-export function presentRuntimeModelMemory(model: CatalogModel, config: ModelConfig, memoryEstimate: RuntimeMemoryEstimate | null, draftModel?: CatalogModel) {
-  // The planner's auto-slot result intentionally contains only actual
-  // projected weights. For the reviewed stock runtime, retain the validated
-  // metadata KV estimate for automatic unified slots when available. Never
-  // imply that the omitted scratch buffers are part of this partial result.
+export function presentRuntimeModelMemory(
+  model: CatalogModel,
+  config: ModelConfig,
+  memoryEstimate: RuntimeMemoryEstimate | null,
+  draftModel?: CatalogModel,
+  enabled = true,
+) {
+  if (memoryEstimate?.status === "estimated") {
+    return { gpuBytes: memoryEstimate.gpuBytes, totalBytes: memoryEstimate.totalBytes,
+      label: "Planned", totalLabel: "Total", detail: memoryEstimate.detail };
+  }
+
   const partial = memoryEstimate?.status === "partial";
-  const metadataOnly = memoryEstimate?.status === "metadata";
-  const localEstimate = (partial || metadataOnly) && memoryEstimate.runtimeId?.startsWith("llama-")
-    ? estimateModelMemory(model, {
-        ...config,
-        gpuLayers: memoryEstimate.effectiveGpuLayers,
-        flashAttention: memoryEstimate.effectiveFlashAttention ?? config.flashAttention,
-      }, draftModel)
-    : null;
-  const withCache = localEstimate?.gpuKvBytes != null && localEstimate.cpuKvBytes != null;
-  const gpuMetadataWeight = localEstimate?.gpuWeightsBytes ?? null;
-  const cpuMetadataWeight = localEstimate?.cpuWeightsBytes ?? null;
-  const gpuWeights = metadataOnly ? gpuMetadataWeight : memoryEstimate?.gpuBytes ?? null;
-  const combinedWeights = metadataOnly
-    ? (gpuMetadataWeight != null && cpuMetadataWeight != null ? gpuMetadataWeight + cpuMetadataWeight : null)
-    : memoryEstimate?.totalBytes ?? null;
-  const gpuBytes = gpuWeights == null ? null : gpuWeights + (withCache ? localEstimate.gpuKvBytes! : 0);
-  const totalBytes = combinedWeights == null ? null : combinedWeights + (withCache ? localEstimate.gpuKvBytes! + localEstimate.cpuKvBytes! : 0);
-  const memoryLabel = metadataOnly
-    ? (gpuBytes == null ? "Unavailable" : "Metadata estimate")
-    : partial ? (withCache ? "Weights + KV" : "Weights only")
-    : memoryEstimate?.status === "estimated" ? "Planned"
-    : memoryEstimate?.status === "unavailable" ? "Unavailable" : "Estimating";
-  const detail = metadataOnly
-    ? "Estimated " + (withCache ? "weights and KV" : "weights") + " from GGUF metadata only. Compute and process overhead excluded. " + memoryEstimate?.detail
-    : withCache ? "Runtime-projected weights plus estimated unified KV cache. Compute and process overhead excluded. Runtime: " + memoryEstimate?.runtimeId + "."
-    : memoryEstimate?.detail;
-  return { gpuBytes, totalBytes, label: memoryLabel, totalLabel: partial || metadataOnly ? "Combined" : "Total", detail };
+  const effective = memoryEstimate?.runtimeId ? {
+    ...config,
+    gpuLayers: memoryEstimate.effectiveGpuLayers ?? config.gpuLayers,
+    flashAttention: memoryEstimate.effectiveFlashAttention ?? config.flashAttention,
+  } : config;
+  // Present a fresh, clearly qualified metadata estimate immediately, even
+  // while native planning is pending or unsupported for the selected mode.
+  const local = enabled ? estimateModelMemory(model, effective, draftModel) : null;
+  const cacheKnown = local?.gpuKvBytes != null && local.cpuKvBytes != null;
+  const useNativeWeights = partial;
+  const gpuWeights = useNativeWeights ? memoryEstimate.gpuBytes : local?.gpuWeightsBytes ?? null;
+  const combinedWeights = useNativeWeights ? memoryEstimate.totalBytes
+    : local?.gpuWeightsBytes != null && local.cpuWeightsBytes != null
+      ? local.gpuWeightsBytes + local.cpuWeightsBytes : null;
+  const gpuBytes = gpuWeights == null ? null : gpuWeights + (cacheKnown ? local.gpuKvBytes! : 0);
+  const totalBytes = combinedWeights == null ? null : combinedWeights + (cacheKnown ? local.gpuKvBytes! + local.cpuKvBytes! : 0);
+  const known = gpuBytes != null || totalBytes != null;
+  const label = !known ? (enabled && !memoryEstimate ? "Estimating" : "Unavailable")
+    : useNativeWeights ? (cacheKnown ? "Weights + KV" : "Weights only") : "Approximate";
+  const caveat = useNativeWeights ? "Runtime-projected weights" : "GGUF metadata estimate using requested or resolved offload settings";
+  const detail = known
+    ? [caveat + (cacheKnown ? " plus target KV cache." : "."),
+      "Compute and process overhead excluded.",
+      ...(local?.notes ?? []),
+      config.speculativeMode === "mtp" ? "Additional MTP cache and scratch are not included." : "",
+      !memoryEstimate ? "Checking the selected runtime." : memoryEstimate.detail].filter(Boolean).join(" ")
+    : !enabled ? "Set valid load settings to estimate memory." : memoryEstimate?.detail ?? "Checking available model metadata and runtime. No reliable weight placement is available yet.";
+  return { gpuBytes, totalBytes, label, totalLabel: "Combined", detail };
 }
