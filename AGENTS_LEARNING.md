@@ -95,7 +95,7 @@
 
 - The boxwrench Gemma 4 QAT MTP assistant GGUF reports `general.architecture=gemma4_assistant` (underscore), while upstream uses `gemma4-assistant` (hyphen). Detect both as MTP companions; recognition does not imply the selected llama.cpp runtime supports both file formats.
 
-- Current Windows release packaging runs `prepare:llama -- --latest` through Tauri beforeBuildCommand. It selects the highest available compatible Windows x64 CUDA 13.4 release and skips transfer only when required PE files and `llama-server --version` match. Plain prepare:llama (including development startup) still uses the pinned build.
+- Both Tauri dev and release builds run `prepare:llama -- --latest`, selecting the latest complete Windows x64 CUDA 13.x pair compatible with the detected driver. Published SHA-256 checks and a matching build receipt guard replacement and reuse. Plain manual prepare:llama remains a deliberate pin restore.
 
 - Verified locally on 2026-10-25: Google `gemma-4-12b-it-qat-q4_0.gguf` loads and generates with Unsloth `MTP/mtp-gemma-4-12B-it-Q8_0.gguf` (SHA-256 `f58dff98ecf17079c364b1205954ba85763a00ad076c5595040db0a828eaec1b`) using stock llama.cpp b11856 on the RTX 3080 Ti Laptop GPU. The boxwrench `gemma4_assistant` file is detected as a companion but is rejected by that stock runtime as an unknown architecture. Do not recommend it as verified stock-runtime compatible.
 

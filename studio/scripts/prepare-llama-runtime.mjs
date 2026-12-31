@@ -3,23 +3,25 @@ import {
   createWriteStream,
   existsSync,
   openSync,
+  readFileSync,
   readSync,
   statSync,
 } from "node:fs";
-import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const RELEASE_API =
   "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30";
 const DOWNLOAD_ROOT = "https://github.com/ggml-org/llama.cpp/releases/download";
-const CUDA_ARCHIVE = "cudart-llama-bin-win-cuda-13.4-x64.zip";
+const PINNED_CUDA_VERSION = "13.4";
 const PINNED_TAG = "b11429";
+const RUNTIME_RECEIPT = ".tidestudio-bootstrap.json";
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const studioDir = resolve(scriptDir, "..");
@@ -37,15 +39,19 @@ const REQUIRED_RUNTIME_FILES = [
   "cublasLt64_13.dll",
 ];
 
-function executableArchiveName(tag) {
-  return `llama-${tag}-bin-win-cuda-13.4-x64.zip`;
+function archiveNames(tag, cudaVersion) {
+  return [
+    `llama-${tag}-bin-win-cuda-${cudaVersion}-x64.zip`,
+    `cudart-llama-bin-win-cuda-${cudaVersion}-x64.zip`,
+  ];
 }
 
 function pinnedRelease() {
-  const names = [executableArchiveName(PINNED_TAG), CUDA_ARCHIVE];
+  const names = archiveNames(PINNED_TAG, PINNED_CUDA_VERSION);
   return {
     tag: PINNED_TAG,
     build: PINNED_TAG.slice(1),
+    cudaVersion: PINNED_CUDA_VERSION,
     assets: names.map((name) => ({
       name,
       url: `${DOWNLOAD_ROOT}/${PINNED_TAG}/${name}`,
@@ -53,48 +59,59 @@ function pinnedRelease() {
   };
 }
 
-function compatibleRelease(release) {
-  if (!release || release.draft || !/^b[0-9]+$/.test(release.tag_name)) {
-    return null;
-  }
-
-  const names = [executableArchiveName(release.tag_name), CUDA_ARCHIVE];
-  const assets = names.map((name) => {
-    const asset = release.assets?.find(
-      (entry) =>
-        entry.name === name &&
-        typeof entry.browser_download_url === "string" &&
-        entry.browser_download_url.startsWith(
-          `${DOWNLOAD_ROOT}/${release.tag_name}/`,
-        ),
-    );
-    return asset ? { name, url: asset.browser_download_url } : null;
-  });
-
-  if (assets.some((asset) => asset === null)) {
-    return null;
-  }
-
-  return {
-    tag: release.tag_name,
-    build: release.tag_name.slice(1),
-    assets,
-  };
+function compareCuda(a, b) {
+  const [majorA, minorA] = a.split(".").map(Number);
+  const [majorB, minorB] = b.split(".").map(Number);
+  return majorA - majorB || minorA - minorB;
 }
 
-export function selectLatestCompatibleRelease(releases) {
+export function parseDriverCudaVersion(output) {
+  return /\bCUDA(?: UMD)? Version\s*:\s*(\d+\.\d+)\b/i.exec(output)?.[1] ?? null;
+}
+
+function compatibleReleases(release, maxCuda) {
+  if (!release || release.draft || !/^b[0-9]+$/.test(release.tag_name) || !Array.isArray(release.assets)) {
+    return [];
+  }
+  const versions = new Set();
+  // The bundled application's DLL inventory targets CUDA 13. Discover
+  // evolving minor versions instead of freezing a single archive name.
+  const pattern = new RegExp(`^llama-${release.tag_name}-bin-win-cuda-(13\\.\\d+)-x64\\.zip$`);
+  for (const asset of release.assets) {
+    const version = pattern.exec(asset?.name ?? "")?.[1];
+    if (version && (!maxCuda || compareCuda(version, maxCuda) <= 0)) versions.add(version);
+  }
+  return [...versions].flatMap((cudaVersion) => {
+    const assets = archiveNames(release.tag_name, cudaVersion).map((name) => {
+      const url = `${DOWNLOAD_ROOT}/${release.tag_name}/${name}`;
+      const asset = release.assets.find((entry) => entry?.name === name && entry.browser_download_url === url);
+      const digest = /^sha256:([a-f0-9]{64})$/i.exec(asset?.digest ?? "")?.[1];
+      return asset && digest && Number.isSafeInteger(asset.size) && asset.size > 0
+        ? { name, url, sha256: digest.toLowerCase(), size: asset.size }
+        : null;
+    });
+    if (assets.some((asset) => !asset)) return [];
+    return [{
+      tag: release.tag_name,
+      build: release.tag_name.slice(1),
+      cudaVersion,
+      assets,
+    }];
+  });
+}
+
+export function selectLatestCompatibleRelease(releases, maxCuda = null) {
   if (!Array.isArray(releases)) {
     throw new Error("GitHub returned an invalid llama.cpp releases response.");
   }
 
   const candidates = releases
-    .map(compatibleRelease)
-    .filter((release) => release !== null)
-    .sort((a, b) => Number(b.build) - Number(a.build));
+    .flatMap((release) => compatibleReleases(release, maxCuda))
+    .sort((a, b) => Number(b.build) - Number(a.build) || compareCuda(b.cudaVersion, a.cudaVersion));
 
   if (candidates.length === 0) {
     throw new Error(
-      "No llama.cpp release contains both required Windows x64 CUDA 13.4 archives.",
+      `No llama.cpp release contains both required Windows x64 CUDA 13.x archives with verified asset digests${maxCuda ? ` compatible with driver CUDA ${maxCuda}` : ""}. Update the NVIDIA driver if needed; the existing runtime has not been changed.`,
     );
   }
 
@@ -116,7 +133,15 @@ async function latestRelease() {
     );
   }
 
-  return selectLatestCompatibleRelease(await response.json());
+  const nvidiaSmi = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "nvidia-smi.exe");
+  const driver = spawnSync(nvidiaSmi, ["-q"], {
+    encoding: "utf8", windowsHide: true, timeout: 5000,
+  });
+  const maxCuda = driver.status === 0 ? parseDriverCudaVersion(driver.stdout ?? "") : null;
+  const releases = await response.json();
+  const selected = selectLatestCompatibleRelease(releases, maxCuda);
+  console.log(`Selected llama.cpp ${selected.tag}, CUDA ${selected.cudaVersion}${maxCuda ? ` (driver CUDA ${maxCuda})` : " (no driver CUDA limit detected)"}.`);
+  return selected;
 }
 
 function isRealPeFile(path) {
@@ -141,13 +166,35 @@ export function versionMatches(versionText, build) {
   return new RegExp(`\\bbuild\\s+${build}\\b`).test(versionText);
 }
 
-function runtimeMatches(directory, release) {
+function receiptFor(release) {
+  return {
+    tag: release.tag,
+    cudaVersion: release.cudaVersion,
+    assets: release.assets.map(({ name, sha256 }) => ({ name, sha256 })),
+  };
+}
+
+export function receiptMatches(receipt, release) {
+  // A server's build number alone doesn't distinguish CUDA variants.
+  return JSON.stringify(receipt) === JSON.stringify(receiptFor(release));
+}
+
+function runtimeMatches(directory, release, requireReceipt = false) {
   if (
     !REQUIRED_RUNTIME_FILES.every((name) =>
       isRealPeFile(join(directory, name)),
     )
   ) {
     return false;
+  }
+
+  if (requireReceipt) {
+    try {
+      const receipt = JSON.parse(readFileSync(join(directory, RUNTIME_RECEIPT), "utf8"));
+      if (!receiptMatches(receipt, release)) return false;
+    } catch {
+      return false;
+    }
   }
 
   const result = spawnSync(join(directory, "llama-server.exe"), ["--version"], {
@@ -159,8 +206,8 @@ function runtimeMatches(directory, release) {
   return result.status === 0 && versionMatches(versionText, release.build);
 }
 
-async function download(url, destination) {
-  const response = await fetch(url, {
+export async function download(asset, destination, fetchAsset = fetch) {
+  const response = await fetchAsset(asset.url, {
     headers: {
       "User-Agent": "TideStudio-runtime-bootstrap",
     },
@@ -168,10 +215,42 @@ async function download(url, destination) {
   });
 
   if (!response.ok || !response.body) {
-    throw new Error(`Failed to download ${url}: HTTP ${response.status}`);
+    throw new Error(`Failed to download ${asset.url}: HTTP ${response.status}`);
   }
 
-  await pipeline(Readable.fromWeb(response.body), createWriteStream(destination));
+  const hash = createHash("sha256");
+  let downloaded = 0;
+  const verifyStream = new Transform({
+    transform(chunk, _encoding, callback) {
+      hash.update(chunk);
+      downloaded += chunk.length;
+      if (asset.size && downloaded > asset.size) {
+        callback(new Error(`Archive exceeds published size: ${asset.name}`));
+      } else {
+        callback(null, chunk);
+      }
+    },
+  });
+  await pipeline(Readable.fromWeb(response.body), verifyStream, createWriteStream(destination));
+  const actualHash = hash.digest("hex");
+  if ((asset.size && downloaded !== asset.size) || (asset.sha256 && actualHash !== asset.sha256)) {
+    throw new Error(`Downloaded archive failed size/SHA-256 verification: ${asset.name}`);
+  }
+}
+
+export function hasRunningWorker(output) {
+  return /(^|\r?\n)"llama-server\.exe","[0-9]+",/i.test(output);
+}
+
+function assertNoRunningWorker() {
+  const tasklist = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tasklist.exe");
+  const result = spawnSync(tasklist, ["/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"], {
+    encoding: "utf8", windowsHide: true, timeout: 10000,
+  });
+  if (result.status !== 0) throw new Error("Could not check for active llama.cpp workers. Runtime unchanged.");
+  if (hasRunningWorker(result.stdout ?? "")) {
+    throw new Error("A llama.cpp worker is running. Stop loaded models before preparing or replacing the bundled runtime.");
+  }
 }
 
 export function expandArchive(archive, destination) {
@@ -188,23 +267,23 @@ export function expandArchive(archive, destination) {
   }
 }
 
-async function installRuntime(stagedDir) {
+export async function installRuntime(stagedDir, targetDir = runtimeDir) {
   const backupDir = join(
-    dirname(runtimeDir),
+    dirname(targetDir),
     `.llama.cpp-backup-${randomUUID()}`,
   );
-  const hadExistingRuntime = existsSync(runtimeDir);
+  const hadExistingRuntime = existsSync(targetDir);
 
   if (hadExistingRuntime) {
-    await rename(runtimeDir, backupDir);
+    await rename(targetDir, backupDir);
   }
 
   try {
-    await rename(stagedDir, runtimeDir);
+    await rename(stagedDir, targetDir);
   } catch (error) {
     if (hadExistingRuntime) {
       try {
-        await rename(backupDir, runtimeDir);
+        await rename(backupDir, targetDir);
       } catch (restoreError) {
         throw new AggregateError(
           [error, restoreError],
@@ -227,11 +306,13 @@ async function main() {
     );
   }
 
-  const release = process.argv.includes("--latest")
+  assertNoRunningWorker();
+  const latest = process.argv.includes("--latest");
+  const release = latest
     ? await latestRelease()
     : pinnedRelease();
 
-  if (runtimeMatches(runtimeDir, release)) {
+  if (runtimeMatches(runtimeDir, release, latest)) {
     console.log(`llama.cpp ${release.tag} runtime is already installed.`);
     return;
   }
@@ -247,7 +328,7 @@ async function main() {
     for (const asset of release.assets) {
       const archive = join(downloadDir, asset.name);
       console.log(`Downloading ${asset.name}...`);
-      await download(asset.url, archive);
+      await download(asset, archive);
       console.log(`Extracting ${asset.name}...`);
       expandArchive(archive, stagedDir);
     }
@@ -258,6 +339,10 @@ async function main() {
       );
     }
 
+    await writeFile(join(stagedDir, RUNTIME_RECEIPT), JSON.stringify(receiptFor(release), null, 2), "utf8");
+    // Recheck after the slow download and extraction, before touching the
+    // working runtime, in case a model was loaded in another app meanwhile.
+    assertNoRunningWorker();
     await installRuntime(stagedDir);
     console.log(`Prepared llama.cpp ${release.tag} in ${runtimeDir}`);
   } finally {
